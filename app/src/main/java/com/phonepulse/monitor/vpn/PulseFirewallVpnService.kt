@@ -116,14 +116,12 @@ class PulseFirewallVpnService : VpnService() {
 
         when (config.mode) {
             FirewallMode.DNS_SHIELD -> {
-                // Route all DNS to local TUN resolver; sinkhole IPv6 ::/0 if blockIpv6 is enabled to stop 5G+ IPv6/ISP-DNS leaks!
+                // Route ONLY the virtual DNS server IPs (IPv4 + IPv6) so Jio True5G / 464XLAT data never loses internet!
                 builder.addDnsServer("10.10.250.1")
                 builder.addRoute("10.10.250.1", 32)
-                if (config.blockIpv6) {
-                    builder.addAddress("fd00:10:10::2", 128)
-                    builder.addDnsServer("fd00:10:10::1")
-                    builder.addRoute("::", 0)
-                }
+                builder.addAddress("fd00:10:10::2", 128)
+                builder.addDnsServer("fd00:10:10::1")
+                builder.addRoute("fd00:10:10::1", 128)
                 if (config.autoProtectTungsten) {
                     runCatching { builder.addDisallowedApplication(packageName) }
                 }
@@ -211,7 +209,7 @@ class PulseFirewallVpnService : VpnService() {
                 val packetCopy = buffer.copyOf(length)
 
                 if (config.mode == FirewallMode.DNS_SHIELD) {
-                    val dnsQuery = PacketCodec.parseIpv4UdpDnsQuery(packetCopy, length)
+                    val dnsQuery = PacketCodec.parseUdpDnsQuery(packetCopy, length)
                     if (dnsQuery != null) {
                         serviceScope.launch {
                             handleDnsPacket(dnsQuery, upstreamIp, config, output)
@@ -253,28 +251,23 @@ class PulseFirewallVpnService : VpnService() {
         tunOutput: FileOutputStream
     ) {
         val domain = dnsPacket.queryDomain ?: "unknown"
-        val isAaaaBlocked = config.blockIpv6 && dnsPacket.queryType == 28 // QTYPE AAAA
         val isDomainBlocked = PacketCodec.shouldBlockDomain(domain, config)
-        val isBlocked = isDomainBlocked || isAaaaBlocked
 
         FirewallRuntimeBus.recordDnsEvent(
-            domain = if (isAaaaBlocked && !isDomainBlocked) "$domain (AAAA)" else domain,
-            blocked = isBlocked,
+            domain = domain,
+            blocked = isDomainBlocked,
             bytes = dnsPacket.dnsPayload.size,
             recordLog = config.logBlockedTraffic
         )
 
         val responseDns: ByteArray? = if (isDomainBlocked) {
             PacketCodec.buildBlockedDnsPayload(dnsPacket.dnsPayload, rcode = 3)
-        } else if (isAaaaBlocked) {
-            // Return clean NOERROR (0 answers) for AAAA so clients connect cleanly over IPv4 without IPv6 leak
-            PacketCodec.buildBlockedDnsPayload(dnsPacket.dnsPayload, rcode = 0)
         } else {
             forwardDnsToUpstream(dnsPacket.dnsPayload, upstreamIp)
         }
 
         if (responseDns != null) {
-            val replyIpPacket = PacketCodec.buildIpv4UdpResponsePacket(dnsPacket, responseDns)
+            val replyIpPacket = PacketCodec.buildUdpResponsePacket(dnsPacket, responseDns)
             synchronized(writeLock) {
                 runCatching {
                     tunOutput.write(replyIpPacket)

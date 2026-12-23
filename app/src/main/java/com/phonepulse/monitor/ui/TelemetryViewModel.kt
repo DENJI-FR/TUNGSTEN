@@ -1,6 +1,7 @@
 package com.phonepulse.monitor.ui
 
 import android.app.Application
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.phonepulse.monitor.data.collector.SnapshotExporter
@@ -19,6 +20,8 @@ import com.phonepulse.monitor.data.speedtest.SpeedTestEngine
 import com.phonepulse.monitor.data.speedtest.SpeedTestHistoryEntry
 import com.phonepulse.monitor.data.speedtest.SpeedTestLiveState
 import com.phonepulse.monitor.data.speedtest.SpeedTestPhase
+import com.phonepulse.monitor.ui.theme.AppearanceConfig
+import com.phonepulse.monitor.ui.theme.AppearanceRepository
 import com.phonepulse.monitor.vpn.PulseFirewallVpnService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,13 +33,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.URL
 import kotlin.math.sqrt
 
 enum class MonitorTab(val title: String) {
     OVERVIEW("Overview"),
     DEVICE("Device"),
     SPEEDTEST("Speed"),
-    FIREWALL("Firewall")
+    FIREWALL("Shield"),
+    SETTINGS("Settings")
 }
 
 enum class DeviceSubTab(val title: String) {
@@ -55,6 +62,8 @@ data class TelemetryUiState(
     val isLiveSensorsStreaming: Boolean = false,
     val isCpuPulseRunning: Boolean = false,
     val lastCpuPulseOpsPerSec: Long? = null,
+    // Appearance state
+    val appearance: AppearanceConfig = AppearanceConfig(),
     // Speedtest state
     val speedTestConfig: SpeedTestConfig = SpeedTestConfig(),
     val speedTestLive: SpeedTestLiveState = SpeedTestLiveState(),
@@ -65,7 +74,9 @@ data class TelemetryUiState(
     val firewallApps: List<FirewallAppEntry> = emptyList(),
     val firewallAppSearch: String = "",
     val firewallShowSystemApps: Boolean = false,
-    val firewallShowSelectedOnly: Boolean = false
+    val firewallShowSelectedOnly: Boolean = false,
+    val isFirewallSelfCheckRunning: Boolean = false,
+    val firewallSelfCheckReport: String? = null
 )
 
 class TelemetryViewModel(application: Application) : AndroidViewModel(application) {
@@ -74,9 +85,11 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
     private val repository = TelemetryRepository(appContext)
     private val speedTestEngine = SpeedTestEngine(appContext)
     private val firewallRepository = FirewallRepository(appContext)
+    private val appearanceRepository = AppearanceRepository(appContext)
 
     private val _uiState = MutableStateFlow(
         TelemetryUiState(
+            appearance = appearanceRepository.load(),
             speedTestHistory = speedTestEngine.loadHistory(),
             firewallConfig = firewallRepository.loadConfig()
         )
@@ -117,6 +130,18 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setSensorSearchQuery(query: String) {
         _uiState.update { it.copy(sensorSearchQuery = query) }
+    }
+
+    fun updateAppearance(transform: (AppearanceConfig) -> AppearanceConfig) {
+        val updated = transform(_uiState.value.appearance)
+        appearanceRepository.save(updated)
+        _uiState.update { it.copy(appearance = updated) }
+    }
+
+    fun resetAppearance() {
+        val defaults = AppearanceConfig()
+        appearanceRepository.save(defaults)
+        _uiState.update { it.copy(appearance = defaults) }
     }
 
     fun setLiveSensorsEnabled(enabled: Boolean) {
@@ -343,6 +368,53 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearFirewallLogs() {
         FirewallRuntimeBus.clearLogsAndCounters()
+    }
+
+    fun runFirewallSelfCheck() {
+        if (_uiState.value.isFirewallSelfCheckRunning) return
+        _uiState.update { it.copy(isFirewallSelfCheckRunning = true, firewallSelfCheckReport = null) }
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                val privateDnsMode = runCatching {
+                    Settings.Global.getString(appContext.contentResolver, "private_dns_mode")
+                }.getOrNull() ?: "unknown"
+                val privateDnsSpec = runCatching {
+                    Settings.Global.getString(appContext.contentResolver, "private_dns_specifier")
+                }.getOrNull()
+
+                val dnsCheck = runCatching {
+                    InetAddress.getByName("example.com").hostAddress
+                }.getOrNull()
+
+                val traceLines = runCatching {
+                    val conn = (URL("https://1.1.1.1/cdn-cgi/trace").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                    }
+                    conn.inputStream.bufferedReader().use { it.readLines() }
+                }.getOrNull()
+
+                val publicIp = traceLines?.firstOrNull { it.startsWith("ip=") }?.removePrefix("ip=")
+                val colo = traceLines?.firstOrNull { it.startsWith("colo=") }?.removePrefix("colo=")
+                val loc = traceLines?.firstOrNull { it.startsWith("loc=") }?.removePrefix("loc=")
+
+                buildString {
+                    appendLine("Internet Reachability: ${if (publicIp != null) "Online ($publicIp • $loc/$colo)" else "Offline / Blocked"}")
+                    appendLine("DNS Lookup (example.com): ${dnsCheck ?: "Failed"}")
+                    append("Android Private DNS: $privateDnsMode")
+                    if (!privateDnsSpec.isNullOrBlank()) append(" ($privateDnsSpec)")
+                    if (privateDnsMode == "hostname") {
+                        append("\nTip: System Private DNS is set to a custom hostname, which may bypass local DNS filtering unless set to Automatic or Off.")
+                    }
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    isFirewallSelfCheckRunning = false,
+                    firewallSelfCheckReport = report
+                )
+            }
+        }
     }
 
     private fun restartPolling(interval: SamplingInterval) {

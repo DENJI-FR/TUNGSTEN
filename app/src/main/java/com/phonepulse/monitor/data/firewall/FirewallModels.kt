@@ -6,34 +6,36 @@ enum class FirewallMode(
 ) {
     PER_APP_BLOCKLIST(
         title = "Per-App Blocklist",
-        subtitle = "Drop all IPv4/IPv6 traffic only for blocked apps; allowed apps bypass cleanly"
+        subtitle = "Drop all IPv4/IPv6 traffic only for blocked apps; allowed apps run normally"
     ),
     PER_APP_ALLOWLIST(
         title = "Per-App Allowlist",
         subtitle = "Block all internet apps except the ones you explicitly allow"
     ),
     DNS_SHIELD(
-        title = "NetShield DNS + IPv6 Guard",
-        subtitle = "Filter ads, trackers, DoH bypasses & IPv6 leaks while keeping IPv4 web traffic fast"
+        title = "NetShield DNS Filter",
+        subtitle = "Intercept IPv4 & IPv6 DNS queries for ads/trackers via regional encrypted/filtered resolvers without breaking 5G+"
     ),
     STRICT_LOCKDOWN(
         title = "Kill-Switch Lockdown",
-        subtitle = "Zero-leak blackhole: drop all IPv4/IPv6 traffic on device (except bypassed apps)"
+        subtitle = "Zero-leak blackhole: cut all IPv4/IPv6 traffic on device (except bypassed apps)"
     )
 }
 
 enum class DnsProviderPreset(
     val label: String,
+    val region: String,
     val ip: String,
     val description: String
 ) {
-    ADGUARD_DNS("AdGuard DNS", "94.140.14.14", "Blocks ads, trackers & analytics"),
-    CLOUDFLARE_MALWARE("Cloudflare Security", "1.1.1.2", "Blocks malware & phishing"),
-    CLOUDFLARE_FAMILY("Cloudflare Family", "1.1.1.3", "Blocks malware & adult content"),
-    CLOUDFLARE_FAST("Cloudflare 1.1.1.1", "1.1.1.1", "Fast privacy-focused DNS"),
-    QUAD9("Quad9 Security", "9.9.9.9", "Threat-intelligence DNS filtering"),
-    GOOGLE("Google Public DNS", "8.8.8.8", "Standard public resolver"),
-    CUSTOM("Custom DNS IP", "", "Use your own IPv4 DNS server")
+    ADGUARD_DNS("AdGuard DNS", "Cyprus / Global", "94.140.14.14", "Blocks ads, trackers & analytics"),
+    QUAD9_CH("Quad9", "Zurich, Switzerland", "9.9.9.9", "Swiss privacy + threat-intelligence blocking"),
+    MULLVAD_SE("Mullvad Adblock", "Gothenburg, Sweden", "194.242.2.3", "Swedish no-logs ad & tracker blocking DNS"),
+    DNSSB_DE("DNS.SB", "Frankfurt, Germany", "185.222.222.222", "German privacy-first public DNS"),
+    CLOUDFLARE_MALWARE("Cloudflare Security", "Global Anycast", "1.1.1.2", "Blocks malware & phishing"),
+    CLOUDFLARE_FAST("Cloudflare 1.1.1.1", "Global Anycast", "1.1.1.1", "Fast privacy-focused DNS"),
+    GOOGLE("Google Public DNS", "United States / Global", "8.8.8.8", "Standard public resolver"),
+    CUSTOM("Custom DNS IP", "Custom", "", "Enter any IPv4 DNS server address")
 }
 
 data class FirewallConfig(

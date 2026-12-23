@@ -11,6 +11,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -26,7 +28,6 @@ object PulseColors {
     val AmberWarn = Color(0xFFF59E0B)
     val CoralCrit = Color(0xFFEF4444)
 
-    // Deep OLED obsidian palette with soft elevated surfaces
     val DarkBg = Color(0xFF07090D)
     val DarkSurface = Color(0xFF11141B)
     val DarkSurfaceVariant = Color(0xFF181C25)
@@ -34,20 +35,17 @@ object PulseColors {
     val DarkText = Color(0xFFF3F6FA)
     val DarkSubtle = Color(0xFF94A3B8)
 
+    val NothingBg = Color(0xFF000000)
+    val NothingSurface = Color(0xFF0B0C0E)
+    val NothingSurfaceVariant = Color(0xFF16181C)
+    val NothingOutline = Color(0xFF2A2D34)
+
     val LightBg = Color(0xFFF4F7FB)
     val LightSurface = Color(0xFFFFFFFF)
     val LightSurfaceVariant = Color(0xFFE9EFF6)
     val LightOutline = Color(0xFFD5E0EC)
     val LightText = Color(0xFF0F172A)
     val LightSubtle = Color(0xFF475569)
-
-    val PulseSpectrum = listOf(
-        Color(0xFF38BDF8),
-        Color(0xFF2DD4BF),
-        Color(0xFFFBBF24),
-        Color(0xFF60A5FA),
-        Color(0xFF38BDF8)
-    )
 }
 
 object FluidMotion {
@@ -67,90 +65,122 @@ object FluidMotion {
     )
 }
 
-private val DarkColors = darkColorScheme(
-    primary = PulseColors.CyanPrimary,
-    onPrimary = Color(0xFF042233),
-    primaryContainer = Color(0xFF0E2C3E),
-    onPrimaryContainer = Color(0xFFBAE6FD),
-    secondary = PulseColors.TealAccent,
-    onSecondary = Color(0xFF042F2E),
-    background = PulseColors.DarkBg,
-    onBackground = PulseColors.DarkText,
-    surface = PulseColors.DarkSurface,
-    onSurface = PulseColors.DarkText,
-    surfaceVariant = PulseColors.DarkSurfaceVariant,
-    onSurfaceVariant = PulseColors.DarkSubtle,
-    outline = PulseColors.DarkOutline,
-    error = PulseColors.CoralCrit
-)
-
-private val LightColors = lightColorScheme(
-    primary = PulseColors.CyanDeep,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0F2FE),
-    onPrimaryContainer = Color(0xFF0C4A6E),
-    secondary = Color(0xFF0D9488),
-    onSecondary = Color.White,
-    background = PulseColors.LightBg,
-    onBackground = PulseColors.LightText,
-    surface = PulseColors.LightSurface,
-    onSurface = PulseColors.LightText,
-    surfaceVariant = PulseColors.LightSurfaceVariant,
-    onSurfaceVariant = PulseColors.LightSubtle,
-    outline = PulseColors.LightOutline,
-    error = PulseColors.CoralCrit
-)
+val LocalAppearance = staticCompositionLocalOf { AppearanceConfig() }
 
 val TabularNumberStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
     fontFeatureSettings = "tnum"
 )
 
-private val PulseTypography = Typography(
-    titleLarge = TextStyle(
-        fontSize = 22.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.4).sp
-    ),
-    titleMedium = TextStyle(
-        fontSize = 16.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.1).sp
-    ),
-    bodyMedium = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 20.sp
-    ),
-    labelMedium = TextStyle(
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.2.sp
-    ),
-    labelSmall = TextStyle(
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.3.sp
-    )
-)
-
 @Composable
 fun PhonePulseTheme(
+    appearance: AppearanceConfig = AppearanceConfig(),
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val accent = appearance.accentColor.primaryColor
+    val secondary = appearance.accentColor.secondaryColor
+    val isNothing = appearance.designStyle == AppDesignStyle.NOTHING_STYLE
+    val isLight = !darkTheme && appearance.designStyle == AppDesignStyle.MATERIAL_3
+
     val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        appearance.useDynamicColor &&
+            appearance.designStyle == AppDesignStyle.MATERIAL_3 &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val ctx = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         }
-        darkTheme -> DarkColors
-        else -> LightColors
+        isLight -> lightColorScheme(
+            primary = accent,
+            onPrimary = Color.White,
+            primaryContainer = accent.copy(alpha = 0.14f),
+            onPrimaryContainer = Color(0xFF0F172A),
+            secondary = secondary,
+            onSecondary = Color.White,
+            background = PulseColors.LightBg,
+            onBackground = PulseColors.LightText,
+            surface = PulseColors.LightSurface,
+            onSurface = PulseColors.LightText,
+            surfaceVariant = PulseColors.LightSurfaceVariant,
+            onSurfaceVariant = PulseColors.LightSubtle,
+            outline = PulseColors.LightOutline,
+            error = PulseColors.CoralCrit
+        )
+        isNothing -> darkColorScheme(
+            primary = accent,
+            onPrimary = if (accent == PulseColors.DarkText || appearance.accentColor == AppAccentColor.TUNGSTEN_SILVER) Color.Black else Color.White,
+            primaryContainer = accent.copy(alpha = 0.18f),
+            onPrimaryContainer = Color.White,
+            secondary = secondary,
+            onSecondary = Color.Black,
+            background = PulseColors.NothingBg,
+            onBackground = PulseColors.DarkText,
+            surface = PulseColors.NothingSurface,
+            onSurface = PulseColors.DarkText,
+            surfaceVariant = PulseColors.NothingSurfaceVariant,
+            onSurfaceVariant = PulseColors.DarkSubtle,
+            outline = PulseColors.NothingOutline,
+            error = PulseColors.CoralCrit
+        )
+        else -> darkColorScheme(
+            primary = accent,
+            onPrimary = Color(0xFF041421),
+            primaryContainer = accent.copy(alpha = 0.18f),
+            onPrimaryContainer = Color.White,
+            secondary = secondary,
+            onSecondary = Color(0xFF042F2E),
+            background = PulseColors.DarkBg,
+            onBackground = PulseColors.DarkText,
+            surface = PulseColors.DarkSurface,
+            onSurface = PulseColors.DarkText,
+            surfaceVariant = PulseColors.DarkSurfaceVariant,
+            onSurfaceVariant = PulseColors.DarkSubtle,
+            outline = PulseColors.DarkOutline,
+            error = PulseColors.CoralCrit
+        )
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = PulseTypography,
-        content = content
+    val titleFont = if (isNothing || appearance.useMonospaceTitles) {
+        FontFamily.Monospace
+    } else {
+        FontFamily.Default
+    }
+
+    val typography = Typography(
+        titleLarge = TextStyle(
+            fontFamily = titleFont,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = if (titleFont == FontFamily.Monospace) 0.4.sp else (-0.4).sp
+        ),
+        titleMedium = TextStyle(
+            fontFamily = titleFont,
+            fontSize = appearance.tileSize.cardPaddingDp.coerceIn(15, 18).sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = if (titleFont == FontFamily.Monospace) 0.3.sp else (-0.1).sp
+        ),
+        bodyMedium = TextStyle(
+            fontSize = 14.sp,
+            lineHeight = 20.sp
+        ),
+        labelMedium = TextStyle(
+            fontFamily = titleFont,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.25.sp
+        ),
+        labelSmall = TextStyle(
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.3.sp
+        )
     )
+
+    CompositionLocalProvider(LocalAppearance provides appearance) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            content = content
+        )
+    }
 }

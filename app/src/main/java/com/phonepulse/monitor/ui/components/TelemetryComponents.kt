@@ -64,7 +64,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phonepulse.monitor.data.model.HealthSeverity
 import com.phonepulse.monitor.ui.MonitorTab
+import com.phonepulse.monitor.ui.theme.AppDesignStyle
 import com.phonepulse.monitor.ui.theme.FluidMotion
+import com.phonepulse.monitor.ui.theme.LocalAppearance
+import com.phonepulse.monitor.ui.theme.MotionSpeed
 import com.phonepulse.monitor.ui.theme.PulseColors
 import com.phonepulse.monitor.ui.theme.TabularNumberStyle
 import kotlin.math.PI
@@ -241,13 +244,35 @@ fun TelemetrySectionCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val appearance = LocalAppearance.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && onClick != null) 0.975f else 1f,
+        targetValue = if (isPressed && onClick != null && appearance.motionSpeed != MotionSpeed.REDUCED) 0.975f else 1f,
         animationSpec = FluidMotion.bouncySpring(),
         label = "card_press"
     )
+
+    val shapeRadius = appearance.cornerStyle.radiusDp.dp
+    val surfaceAlpha = when (appearance.designStyle) {
+        AppDesignStyle.LIQUID_GLASS -> (1f - (appearance.translucencyPercent / 100f) * 0.42f).coerceIn(0.55f, 1f)
+        AppDesignStyle.NOTHING_STYLE -> (1f - (appearance.translucencyPercent / 100f) * 0.25f).coerceIn(0.75f, 1f)
+        AppDesignStyle.MATERIAL_3 -> (1f - (appearance.translucencyPercent / 100f) * 0.15f).coerceIn(0.85f, 1f)
+    }
+    val borderStroke = when (appearance.designStyle) {
+        AppDesignStyle.LIQUID_GLASS -> BorderStroke(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.26f),
+                    Color.White.copy(alpha = 0.05f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                )
+            )
+        )
+        AppDesignStyle.NOTHING_STYLE -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.85f))
+        AppDesignStyle.MATERIAL_3 -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+    }
 
     Surface(
         modifier = modifier
@@ -266,13 +291,13 @@ fun TelemetrySectionCard(
                     )
                 } else base
             },
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        shape = RoundedCornerShape(shapeRadius),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
+        border = borderStroke
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(appearance.tileSize.cardPaddingDp.dp),
+            verticalArrangement = Arrangement.spacedBy(appearance.tileSize.spacingDp.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -293,7 +318,7 @@ fun TelemetrySectionCard(
                         )
                     }
                     Text(
-                        text = title,
+                        text = if (appearance.designStyle == AppDesignStyle.NOTHING_STYLE) title.uppercase() else title,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -640,6 +665,7 @@ fun SparklineMetricCard(
     maxValue: Float? = null,
     animatedNumericPercent: Float? = null
 ) {
+    val appearance = LocalAppearance.current
     val animatedNum = animatedNumericPercent?.let {
         val v by animateFloatAsState(
             targetValue = it.coerceIn(0f, 100f),
@@ -649,14 +675,30 @@ fun SparklineMetricCard(
         "${v.roundToInt()}%"
     }
 
+    val surfaceAlpha = when (appearance.designStyle) {
+        AppDesignStyle.LIQUID_GLASS -> (1f - (appearance.translucencyPercent / 100f) * 0.42f).coerceIn(0.55f, 1f)
+        AppDesignStyle.NOTHING_STYLE -> (1f - (appearance.translucencyPercent / 100f) * 0.25f).coerceIn(0.75f, 1f)
+        AppDesignStyle.MATERIAL_3 -> (1f - (appearance.translucencyPercent / 100f) * 0.15f).coerceIn(0.85f, 1f)
+    }
+    val borderStroke = if (appearance.designStyle == AppDesignStyle.LIQUID_GLASS) {
+        BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                colors = listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f))
+            )
+        )
+    } else {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+    }
+
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        shape = RoundedCornerShape(appearance.cornerStyle.radiusDp.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
+        border = borderStroke
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding((appearance.tileSize.cardPaddingDp - 2).coerceAtLeast(10).dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
@@ -669,7 +711,7 @@ fun SparklineMetricCard(
             Text(
                 text = animatedNum ?: primaryValue,
                 style = TabularNumberStyle.copy(
-                    fontSize = 22.sp,
+                    fontSize = appearance.tileSize.metricFontSp.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -701,21 +743,34 @@ fun FloatingPillBottomBar(
     onSelectTab: (MonitorTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val appearance = LocalAppearance.current
     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
+    val dockAlpha = when (appearance.designStyle) {
+        AppDesignStyle.LIQUID_GLASS -> (1f - (appearance.translucencyPercent / 100f) * 0.35f).coerceIn(0.62f, 0.98f)
+        AppDesignStyle.NOTHING_STYLE -> 0.95f
+        AppDesignStyle.MATERIAL_3 -> 0.97f
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             shape = RoundedCornerShape(999.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = dockAlpha),
             tonalElevation = 8.dp,
             shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            border = BorderStroke(
+                1.dp,
+                if (appearance.designStyle == AppDesignStyle.LIQUID_GLASS) {
+                    Color.White.copy(alpha = 0.16f)
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+                }
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(62.dp)
@@ -732,7 +787,6 @@ fun FloatingPillBottomBar(
                     label = "pill_slide"
                 )
 
-                // Sliding translucent active pill indicator
                 Box(
                     modifier = Modifier
                         .offset(x = indicatorOffset)
@@ -755,7 +809,7 @@ fun FloatingPillBottomBar(
                             label = "tab_tint"
                         )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.08f else 0.95f,
+                            targetValue = if (isSelected && appearance.motionSpeed != MotionSpeed.REDUCED) 1.08f else 0.96f,
                             animationSpec = FluidMotion.bouncySpring(),
                             label = "tab_scale"
                         )

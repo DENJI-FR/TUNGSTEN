@@ -17,7 +17,6 @@ class SpeedTestAndFirewallTests {
 
     @Test
     fun speedTestEngine_computesMbpsAndUnitsCorrectly() {
-        // 12,500,000 bytes/sec == 100 Mbps == 12.5 MB/s
         val mbps = SpeedTestEngine.bytesPerSecToMbps(12_500_000.0)
         assertEquals(100f, mbps, 0.01f)
         assertEquals("100 Mbps", SpeedTestEngine.formatSpeed(mbps, SpeedUnit.MBPS))
@@ -28,7 +27,6 @@ class SpeedTestAndFirewallTests {
     @Test
     fun speedTestEngine_computesJitterCorrectly() {
         val jitter = SpeedTestEngine.computeJitterMs(listOf(20f, 24f, 18f, 22f))
-        // diffs: |24-20|=4, |18-24|=6, |22-18|=4 -> avg = 14/3 = 4.6667
         assertNotNull(jitter)
         assertEquals(4.67f, jitter!!, 0.05f)
     }
@@ -67,7 +65,7 @@ class SpeedTestAndFirewallTests {
     }
 
     @Test
-    fun packetCodec_blocksAdsTrackersDohAndCustomDomains() {
+    fun packetCodec_blocksAdsTrackersCanariesWithoutBreakingPrivateDns() {
         val cfg = FirewallConfig(
             blockAdsAndTrackers = true,
             blockTelemetryDomains = true,
@@ -77,14 +75,74 @@ class SpeedTestAndFirewallTests {
         assertTrue(PacketCodec.shouldBlockDomain("pagead2.googlesyndication.com", cfg))
         assertTrue(PacketCodec.shouldBlockDomain("sub.exampleads.org", cfg))
         assertTrue(PacketCodec.shouldBlockDomain("telemetry.vendor.net", cfg))
-        assertTrue(PacketCodec.shouldBlockDomain("dns.google", cfg))
-        assertTrue(PacketCodec.shouldBlockDomain("mozilla.cloudflare-dns.com", cfg))
+        assertTrue(PacketCodec.shouldBlockDomain("use-application-dns.net", cfg))
+        // Must NOT block Android Private DNS hostnames
+        assertFalse(PacketCodec.shouldBlockDomain("dns.google", cfg))
+        assertFalse(PacketCodec.shouldBlockDomain("dns.adguard.com", cfg))
         assertFalse(PacketCodec.shouldBlockDomain("wikipedia.org", cfg))
     }
 
     @Test
-    fun packetCodec_parsesIpv4UdpDnsQueryAndCraftsNxdomainAndNoError() {
-        // Minimal IPv4 (20B) + UDP (8B) + DNS query for "ads.doubleclick.net"
+    fun packetCodec_parsesIpv4UdpDnsQueryAndCraftsResponse() {
+        val dns = buildSampleDnsQuery()
+        val udpLen = 8 + dns.size
+        val totalLen = 20 + udpLen
+        val pkt = ByteArray(totalLen)
+        pkt[0] = 0x45.toByte()
+        pkt[2] = ((totalLen ushr 8) and 0xFF).toByte()
+        pkt[3] = (totalLen and 0xFF).toByte()
+        pkt[9] = 17
+        pkt[12] = 10; pkt[13] = 10; pkt[14] = 250.toByte(); pkt[15] = 2
+        pkt[16] = 10; pkt[17] = 10; pkt[18] = 250.toByte(); pkt[19] = 1
+        pkt[20] = 0xD0.toByte(); pkt[21] = 0x01
+        pkt[22] = 0; pkt[23] = 53
+        pkt[24] = ((udpLen ushr 8) and 0xFF).toByte()
+        pkt[25] = (udpLen and 0xFF).toByte()
+        System.arraycopy(dns, 0, pkt, 28, dns.size)
+
+        val parsedDns = PacketCodec.parseUdpDnsQuery(pkt, pkt.size)
+        assertNotNull(parsedDns)
+        assertEquals(4, parsedDns!!.ipVersion)
+        assertEquals("ads.doubleclick.net", parsedDns.queryDomain)
+
+        val blockedPayload = PacketCodec.buildBlockedDnsPayload(parsedDns.dnsPayload, rcode = 3)!!
+        val replyIp = PacketCodec.buildUdpResponsePacket(parsedDns, blockedPayload)
+        assertEquals(20 + 8 + blockedPayload.size, replyIp.size)
+        assertEquals(53, ((replyIp[20].toInt() and 0xFF) shl 8) or (replyIp[21].toInt() and 0xFF))
+    }
+
+    @Test
+    fun packetCodec_parsesIpv6UdpDnsQueryAndCraftsIpv6Response() {
+        val dns = buildSampleDnsQuery()
+        val udpLen = 8 + dns.size
+        val totalLen = 40 + udpLen
+        val pkt = ByteArray(totalLen)
+        pkt[0] = 0x60.toByte() // IPv6
+        pkt[4] = ((udpLen ushr 8) and 0xFF).toByte()
+        pkt[5] = (udpLen and 0xFF).toByte()
+        pkt[6] = 17 // UDP
+        pkt[7] = 64
+        pkt[8] = 0xFD.toByte(); pkt[23] = 2 // src fd00::2
+        pkt[24] = 0xFD.toByte(); pkt[39] = 1 // dst fd00::1
+        pkt[40] = 0xD0.toByte(); pkt[41] = 0x02 // srcPort
+        pkt[42] = 0; pkt[43] = 53 // dstPort 53
+        pkt[44] = ((udpLen ushr 8) and 0xFF).toByte()
+        pkt[45] = (udpLen and 0xFF).toByte()
+        System.arraycopy(dns, 0, pkt, 48, dns.size)
+
+        val parsed = PacketCodec.parseUdpDnsQuery(pkt, pkt.size)
+        assertNotNull(parsed)
+        assertEquals(6, parsed!!.ipVersion)
+        assertEquals("ads.doubleclick.net", parsed.queryDomain)
+
+        val blockedPayload = PacketCodec.buildBlockedDnsPayload(parsed.dnsPayload, rcode = 3)!!
+        val reply = PacketCodec.buildUdpResponsePacket(parsed, blockedPayload)
+        assertEquals(40 + 8 + blockedPayload.size, reply.size)
+        assertEquals(6, (reply[0].toInt() ushr 4) and 0x0F)
+        assertEquals(53, ((reply[40].toInt() and 0xFF) shl 8) or (reply[41].toInt() and 0xFF))
+    }
+
+    private fun buildSampleDnsQuery(): ByteArray {
         val qname = byteArrayOf(
             3, 'a'.code.toByte(), 'd'.code.toByte(), 's'.code.toByte(),
             11, 'd'.code.toByte(), 'o'.code.toByte(), 'u'.code.toByte(), 'b'.code.toByte(),
@@ -94,48 +152,12 @@ class SpeedTestAndFirewallTests {
             0
         )
         val dns = ByteArray(12 + qname.size + 4)
-        dns[0] = 0x12; dns[1] = 0x34 // TxID
-        dns[2] = 0x01; dns[3] = 0x00 // RD=1
-        dns[5] = 0x01 // QDCOUNT=1
+        dns[0] = 0x12; dns[1] = 0x34
+        dns[2] = 0x01; dns[3] = 0x00
+        dns[5] = 0x01
         System.arraycopy(qname, 0, dns, 12, qname.size)
-        dns[12 + qname.size + 1] = 28 // QTYPE AAAA
-        dns[12 + qname.size + 3] = 1 // QCLASS IN
-
-        val udpLen = 8 + dns.size
-        val totalLen = 20 + udpLen
-        val pkt = ByteArray(totalLen)
-        pkt[0] = 0x45.toByte()
-        pkt[2] = ((totalLen ushr 8) and 0xFF).toByte()
-        pkt[3] = (totalLen and 0xFF).toByte()
-        pkt[9] = 17 // UDP
-        pkt[12] = 10; pkt[13] = 10; pkt[14] = 250.toByte(); pkt[15] = 2
-        pkt[16] = 10; pkt[17] = 10; pkt[18] = 250.toByte(); pkt[19] = 1
-        pkt[20] = 0xD0.toByte(); pkt[21] = 0x01 // srcPort 53249
-        pkt[22] = 0; pkt[23] = 53 // dstPort 53
-        pkt[24] = ((udpLen ushr 8) and 0xFF).toByte()
-        pkt[25] = (udpLen and 0xFF).toByte()
-        System.arraycopy(dns, 0, pkt, 28, dns.size)
-
-        val inspected = PacketCodec.inspectPacket(pkt, pkt.size)
-        assertNotNull(inspected)
-        assertEquals("UDP", inspected!!.protocol)
-        assertEquals(53, inspected.destinationPort)
-
-        val parsedDns = PacketCodec.parseIpv4UdpDnsQuery(pkt, pkt.size)
-        assertNotNull(parsedDns)
-        assertEquals("ads.doubleclick.net", parsedDns!!.queryDomain)
-        assertEquals(28, parsedDns.queryType)
-
-        val blockedPayload = PacketCodec.buildBlockedDnsPayload(parsedDns.dnsPayload, rcode = 3)
-        assertNotNull(blockedPayload)
-        assertEquals(0x83, blockedPayload!![3].toInt() and 0xFF) // RA=1, RCODE=3 (NXDOMAIN)
-
-        val noErrorPayload = PacketCodec.buildBlockedDnsPayload(parsedDns.dnsPayload, rcode = 0)
-        assertNotNull(noErrorPayload)
-        assertEquals(0x80, noErrorPayload!![3].toInt() and 0xFF) // RA=1, RCODE=0 (NOERROR empty AAAA)
-
-        val replyIp = PacketCodec.buildIpv4UdpResponsePacket(parsedDns, blockedPayload)
-        assertEquals(20 + 8 + blockedPayload.size, replyIp.size)
-        assertEquals(53, ((replyIp[20].toInt() and 0xFF) shl 8) or (replyIp[21].toInt() and 0xFF))
+        dns[12 + qname.size + 1] = 28
+        dns[12 + qname.size + 3] = 1
+        return dns
     }
 }

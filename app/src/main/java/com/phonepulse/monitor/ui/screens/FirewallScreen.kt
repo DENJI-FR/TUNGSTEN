@@ -108,6 +108,7 @@ fun FirewallScreen(
     onAddCustomDomain: (String) -> Unit,
     onRemoveCustomDomain: (String) -> Unit,
     onClearLogs: () -> Unit,
+    onRunSelfCheck: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -371,36 +372,57 @@ fun FirewallScreen(
         item {
             FluidEntrance(index = 2) {
                 TelemetrySectionCard(
-                    title = "Leak Shield & Intentional Architecture",
+                    title = "Leak Shield & Connection Check",
                     icon = Icons.Rounded.VerifiedUser,
-                    badgeText = if (!cfg.allowSystemBypass && cfg.blockIpv6 && cfg.blockDohBypass) "HARDENED" else "CUSTOM",
-                    badgeColor = if (!cfg.allowSystemBypass && cfg.blockIpv6 && cfg.blockDohBypass) PulseColors.EmeraldOk else PulseColors.AmberWarn
+                    badgeText = if (!cfg.allowSystemBypass && cfg.blockDohBypass) "HARDENED" else "CUSTOM",
+                    badgeColor = if (!cfg.allowSystemBypass && cfg.blockDohBypass) PulseColors.EmeraldOk else PulseColors.AmberWarn
                 ) {
                     SpecRow(
-                        "IPv6 / 5G+ Leak Sinkhole",
-                        if (cfg.blockIpv6) "Active (::/0 + AAAA guard)" else "Off",
-                        valueColor = if (cfg.blockIpv6) PulseColors.EmeraldOk else PulseColors.AmberWarn
+                        "DNS Resolver Region",
+                        "${cfg.dnsPreset.label} (${cfg.dnsPreset.region})"
                     )
                     SpecRow(
-                        "Browser DoH Bypass Guard",
-                        if (cfg.blockDohBypass) "Active (DoH domains blocked)" else "Off",
+                        "5G+ Dual-Stack DNS",
+                        "IPv4 + IPv6 UDP/53 Intercepted",
+                        valueColor = PulseColors.EmeraldOk
+                    )
+                    SpecRow(
+                        "Browser DoH Canary Guard",
+                        if (cfg.blockDohBypass) "Active (Private DNS safe)" else "Off",
                         valueColor = if (cfg.blockDohBypass) PulseColors.EmeraldOk else PulseColors.AmberWarn
                     )
                     SpecRow(
                         "Socket Bypass (allowBypass)",
                         if (!cfg.allowSystemBypass) "Disabled (Anti-Leak)" else "Allowed",
-                        valueColor = if (!cfg.allowSystemBypass) PulseColors.EmeraldOk else PulseColors.AmberWarn
-                    )
-                    SpecRow(
-                        "Public IP Routing",
-                        "Intentional Direct IPv4 (Local Firewall)",
+                        valueColor = if (!cfg.allowSystemBypass) PulseColors.EmeraldOk else PulseColors.AmberWarn,
                         showDivider = false
                     )
                     Text(
-                        text = "Intentional behavior: Tungsten runs strictly on-device without a remote proxy server. In NetShield / Per-App modes, allowed IPv4 traffic exits directly via your carrier/Wi-Fi IP (so external IP sites show your carrier IP while DNS, IPv6, DoH, trackers, and blocked apps are strictly intercepted). Switch to Kill-Switch Lockdown for a full zero-leak blackhole.",
+                        text = "Honest network behavior: Tungsten uses local on-device VpnService with no remote exit servers. Allowed web traffic uses your carrier/Wi-Fi IP while DNS queries go through your chosen regional resolver (${cfg.dnsPreset.region}) and blocked apps/trackers are dropped locally. Full public-IP masking requires external VPN servers.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    OutlinedButton(
+                        onClick = onRunSelfCheck,
+                        enabled = !uiState.isFirewallSelfCheckRunning,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (uiState.isFirewallSelfCheckRunning) {
+                                "Testing Internet, DNS & Private DNS..."
+                            } else {
+                                "Test Connectivity & DNS"
+                            }
+                        )
+                    }
+                    uiState.firewallSelfCheckReport?.let { report ->
+                        Text(
+                            text = report,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }
@@ -669,13 +691,13 @@ fun FirewallScreen(
                 }
 
                 item {
-                    Text("Upstream DNS Resolver", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Upstream DNS Resolver (Region)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DnsProviderPreset.entries.forEach { preset ->
                             FilterChip(
                                 selected = cfg.dnsPreset == preset,
                                 onClick = { onUpdateConfig { it.copy(dnsPreset = preset) } },
-                                label = { Text(preset.label) }
+                                label = { Text("${preset.label} • ${preset.region}") }
                             )
                         }
                     }

@@ -1,22 +1,23 @@
 # Tungsten
 
-**Tungsten** (formerly PhonePulse) is a native Android (Kotlin + Jetpack Compose + Material 3) hardware/software diagnostics, customizable internet speedtest, and zero-root on-device VPN firewall application.
+**Tungsten** is a native Android (Kotlin + Jetpack Compose + Material 3) hardware/software diagnostics, customizable internet speedtest, and zero-root on-device VPN firewall application.
 
 ## Download APK
 
-- **Latest APK (v1.2.0)**: [Tungsten-v1.2.0-debug.apk](https://github.com/DENJI-FR/PhonePulse/raw/v1.2.0/releases/Tungsten-v1.2.0-debug.apk) (Android 8.0+ / API 26+)
+- **Latest APK (v1.3.0)**: [Tungsten-v1.3.0-debug.apk](https://github.com/DENJI-FR/PhonePulse/raw/v1.3.0/releases/Tungsten-v1.3.0-debug.apk) (Android 8.0+ / API 26+)
 
 ## Features
 
-- **Nothing OS / Android Quick Settings Tiles**:
-  - **Tungsten VPN**: Toggle the VPN Firewall directly from Quick Settings with live blocked-packet counts (plus one-tap pinning from the Firewall tab on Android 13+).
-  - **Tungsten Stats**: Live battery %, temperature, and RAM % right in Quick Settings.
-  - **Launcher Shortcuts**: Long-press the Tungsten icon to jump straight to Speedtest or Firewall.
-- **Anti-Leak Local VPN Firewall (`VpnService`)**:
-  - **IPv6 & 5G+ Sinkhole (`::/0` + `AAAA` guard)**, **Browser DoH Bypass Blocking**, and **Socket Bypass Disabled (`allowBypass` OFF by default)**.
-  - Transparent intentional local architecture: no remote proxy server — allowed IPv4 traffic exits directly via your carrier/Wi-Fi IP while DNS, IPv6, DoH, trackers, and blocked apps are intercepted locally. Switch to **Kill-Switch Lockdown** for a full zero-leak blackhole.
-- **Customizable Native Speedtest**: Multi-threaded HTTP download/upload & ping/jitter/packet-loss suite with configurable endpoints, threads (`1–8`), duration (`5–30s`), payload sizes, units (`Mbps`, `MB/s`, `Kbps`), animated speedometer gauge, and history.
-- **Unified Device Hub**: Real-time `Hardware`, `Power`, `System`, and `Sensors` telemetry with fluid OLED animations.
+- **Metallic Tungsten `W` Icon & Adaptive Monochrome Layer**: Pure black adaptive icon with metallic silver split `W` emblem and Android 13+ themed icon support.
+- **All-in-One `Settings` & Theme Engine**:
+  - Switch live between **Liquid Glass**, **Nothing Style**, and **Material 3** (plus Material You Dynamic Color on Android 12+).
+  - Customize **Tile Size** (`Compact`, `Standard`, `Large`), **Corner Geometry** (`Sharp`, `Balanced`, `Soft Pill`), **Glass & Card Translucency** (`0%–100%`), **Accent Color**, **Animation Speed**, and **Nothing-style Monospace Headings**, plus quick-access toggles for all app features in one place.
+- **5G+ / Jio True5G-Compatible Local VPN Firewall (`VpnService`)**:
+  - Supports **NetShield DNS Filter** (IPv4 & IPv6 UDP/53 interception with regional privacy DNS presets in Switzerland, Sweden, Germany, Cyprus, and Global Anycast — without blackholing 5G+ data or Private DNS), **Per-App Blocklist**, **Per-App Allowlist**, and **Kill-Switch Lockdown**.
+  - Includes a live **Test Connectivity & DNS** diagnostic check inside the Shield tab.
+  - *Note*: Runs strictly on-device with no remote exit servers; public IP masking requires an external VPN server.
+- **Nothing OS Quick Settings Tiles**: One-tap pin **Tungsten VPN** & **Tungsten Stats** tiles into Quick Settings + launcher long-press shortcuts.
+- **Customizable Native Speedtest & Device Telemetry Hub**: Multi-threaded speedtest + real-time Hardware, Power, System, and Sensor monitoring.
 
 ## Build from Source
 
