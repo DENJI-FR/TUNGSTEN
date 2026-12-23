@@ -1,11 +1,19 @@
 package com.phonepulse.monitor.data.collector
 
 import android.content.Context
+import com.phonepulse.monitor.data.model.BatteryStats
+import com.phonepulse.monitor.data.model.CpuStats
 import com.phonepulse.monitor.data.model.DeviceTelemetrySnapshot
+import com.phonepulse.monitor.data.model.DisplayGpuStats
 import com.phonepulse.monitor.data.model.HardwareSensorMetadata
 import com.phonepulse.monitor.data.model.LiveSensorValues
+import com.phonepulse.monitor.data.model.MemoryStats
+import com.phonepulse.monitor.data.model.NetworkStats
+import com.phonepulse.monitor.data.model.SoftwareStats
+import com.phonepulse.monitor.data.model.StorageStats
 import com.phonepulse.monitor.data.model.TelemetryFormatters
 import com.phonepulse.monitor.data.model.TelemetryHistory
+import com.phonepulse.monitor.data.model.ThermalStats
 import kotlinx.coroutines.flow.Flow
 
 class TelemetryRepository(context: Context) {
@@ -19,21 +27,22 @@ class TelemetryRepository(context: Context) {
     private val sensorCollector = SensorCollector(context)
 
     private val cachedSensors: List<HardwareSensorMetadata> by lazy {
-        sensorCollector.getAllSensors()
+        runCatching { sensorCollector.getAllSensors() }.getOrDefault(emptyList())
     }
 
+    @Synchronized
     fun captureSnapshot(
         previousHistory: TelemetryHistory,
         liveSensors: LiveSensorValues
     ): DeviceTelemetrySnapshot {
-        val cpu = cpuCollector.collect()
-        val memory = memoryStorageCollector.collectMemory()
-        val storage = memoryStorageCollector.collectStorage()
-        val battery = batteryThermalCollector.collectBattery()
-        val thermal = batteryThermalCollector.collectThermal()
-        val network = networkCollector.collect()
-        val displayGpu = displayGpuCollector.collect()
-        val software = softwareCollector.collect()
+        val cpu = runCatching { cpuCollector.collect() }.getOrDefault(CpuStats())
+        val memory = runCatching { memoryStorageCollector.collectMemory() }.getOrDefault(MemoryStats())
+        val storage = runCatching { memoryStorageCollector.collectStorage() }.getOrDefault(StorageStats())
+        val battery = runCatching { batteryThermalCollector.collectBattery() }.getOrDefault(BatteryStats())
+        val thermal = runCatching { batteryThermalCollector.collectThermal() }.getOrDefault(ThermalStats())
+        val network = runCatching { networkCollector.collect() }.getOrDefault(NetworkStats())
+        val displayGpu = runCatching { displayGpuCollector.collect() }.getOrDefault(DisplayGpuStats())
+        val software = runCatching { softwareCollector.collect() }.getOrDefault(SoftwareStats())
 
         val cpuMetric = cpu.systemCpuUsagePercent ?: cpu.appCpuUsagePercent
         val updatedHistory = appendHistory(
@@ -83,12 +92,15 @@ class TelemetryRepository(context: Context) {
             txBytesPerSec: Long,
             maxPoints: Int = MAX_HISTORY_POINTS
         ): TelemetryHistory {
+            val safeCpu = if (cpuPercent.isFinite()) cpuPercent else 0f
+            val safeRam = if (ramPercent.isFinite()) ramPercent else 0f
+            val safeTemp = if (batteryTempC.isFinite()) batteryTempC else 0f
             return TelemetryHistory(
-                cpuLoadPercent = (history.cpuLoadPercent + cpuPercent).takeLast(maxPoints),
-                ramUsagePercent = (history.ramUsagePercent + ramPercent).takeLast(maxPoints),
-                batteryTempCelsius = (history.batteryTempCelsius + batteryTempC).takeLast(maxPoints),
-                networkRxKbps = (history.networkRxKbps + (rxBytesPerSec / 1024f)).takeLast(maxPoints),
-                networkTxKbps = (history.networkTxKbps + (txBytesPerSec / 1024f)).takeLast(maxPoints)
+                cpuLoadPercent = (history.cpuLoadPercent + safeCpu).takeLast(maxPoints),
+                ramUsagePercent = (history.ramUsagePercent + safeRam).takeLast(maxPoints),
+                batteryTempCelsius = (history.batteryTempCelsius + safeTemp).takeLast(maxPoints),
+                networkRxKbps = (history.networkRxKbps + (rxBytesPerSec.coerceAtLeast(0L) / 1024f)).takeLast(maxPoints),
+                networkTxKbps = (history.networkTxKbps + (txBytesPerSec.coerceAtLeast(0L) / 1024f)).takeLast(maxPoints)
             )
         }
     }

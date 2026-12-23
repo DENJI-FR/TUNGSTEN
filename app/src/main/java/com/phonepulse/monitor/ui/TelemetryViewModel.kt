@@ -53,7 +53,6 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
     private var cpuPulseJob: Job? = null
 
     init {
-        refreshNow()
         restartPolling(SamplingInterval.NORMAL)
     }
 
@@ -82,12 +81,14 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
 
         _uiState.update { it.copy(isLiveSensorsStreaming = true) }
         sensorJob = viewModelScope.launch {
-            repository.observeLiveSensors().collect { values ->
-                latestLiveSensors = values
-                _uiState.update { state ->
-                    state.copy(
-                        snapshot = state.snapshot.copy(liveSensors = values)
-                    )
+            runCatching {
+                repository.observeLiveSensors().collect { values ->
+                    latestLiveSensors = values
+                    _uiState.update { state ->
+                        state.copy(
+                            snapshot = state.snapshot.copy(liveSensors = values)
+                        )
+                    }
                 }
             }
         }
@@ -95,9 +96,11 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun refreshNow() {
         viewModelScope.launch {
-            val snapshot = withContext(Dispatchers.IO) {
-                repository.captureSnapshot(currentHistory, latestLiveSensors)
-            }
+            val snapshot = runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.captureSnapshot(currentHistory, latestLiveSensors)
+                }
+            }.getOrNull() ?: return@launch
             currentHistory = snapshot.history
             _uiState.update { it.copy(snapshot = snapshot) }
         }
@@ -107,31 +110,35 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         if (cpuPulseJob?.isActive == true) return
         _uiState.update { it.copy(isCpuPulseRunning = true) }
         cpuPulseJob = viewModelScope.launch(Dispatchers.Default) {
-            val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
-            val durationMs = 2500L
-            val endAt = System.currentTimeMillis() + durationMs
-            var totalOps = 0L
-            val jobs = List(workers) {
-                launch {
-                    var localOps = 0L
-                    var x = 1.0001
-                    while (isActive && System.currentTimeMillis() < endAt) {
-                        x = sqrt(x * 1.00003 + 0.5)
-                        if (x > 1000.0) x = 1.0001
-                        localOps++
-                    }
-                    synchronized(this@TelemetryViewModel) {
-                        totalOps += localOps
+            try {
+                val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+                val durationMs = 2500L
+                val endAt = System.currentTimeMillis() + durationMs
+                var totalOps = 0L
+                val jobs = List(workers) {
+                    launch {
+                        var localOps = 0L
+                        var x = 1.0001
+                        while (isActive && System.currentTimeMillis() < endAt) {
+                            x = sqrt(x * 1.00003 + 0.5)
+                            if (x > 1000.0) x = 1.0001
+                            localOps++
+                        }
+                        synchronized(this@TelemetryViewModel) {
+                            totalOps += localOps
+                        }
                     }
                 }
-            }
-            jobs.forEach { it.join() }
-            val opsPerSec = (totalOps * 1000L) / durationMs
-            _uiState.update {
-                it.copy(
-                    isCpuPulseRunning = false,
-                    lastCpuPulseOpsPerSec = opsPerSec
-                )
+                jobs.forEach { it.join() }
+                val opsPerSec = (totalOps * 1000L) / durationMs
+                _uiState.update {
+                    it.copy(
+                        isCpuPulseRunning = false,
+                        lastCpuPulseOpsPerSec = opsPerSec
+                    )
+                }
+            } catch (_: Throwable) {
+                _uiState.update { it.copy(isCpuPulseRunning = false) }
             }
         }
     }
@@ -148,11 +155,15 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         }
         pollingJob = viewModelScope.launch {
             while (isActive) {
-                val snapshot = withContext(Dispatchers.IO) {
-                    repository.captureSnapshot(currentHistory, latestLiveSensors)
+                val snapshot = runCatching {
+                    withContext(Dispatchers.IO) {
+                        repository.captureSnapshot(currentHistory, latestLiveSensors)
+                    }
+                }.getOrNull()
+                if (snapshot != null) {
+                    currentHistory = snapshot.history
+                    _uiState.update { it.copy(snapshot = snapshot) }
                 }
-                currentHistory = snapshot.history
-                _uiState.update { it.copy(snapshot = snapshot) }
                 delay(interval.millis)
             }
         }

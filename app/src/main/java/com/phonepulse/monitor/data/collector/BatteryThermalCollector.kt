@@ -21,14 +21,22 @@ class BatteryThermalCollector(context: Context) {
         appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
 
     fun collectBattery(): BatteryStats {
-        val intent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val intent = try {
+            appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (_: Throwable) {
+            null
+        }
 
         val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val pct = if (level >= 0 && scale > 0) {
             ((level * 100f) / scale).toInt().coerceIn(0, 100)
         } else {
-            batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
+            try {
+                batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
+            } catch (_: Throwable) {
+                0
+            }
         }
 
         val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
@@ -103,7 +111,11 @@ class BatteryThermalCollector(context: Context) {
 
     fun collectThermal(): ThermalStats {
         val statusCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            powerManager.currentThermalStatus
+            try {
+                powerManager.currentThermalStatus
+            } catch (_: Throwable) {
+                -1
+            }
         } else -1
 
         val statusLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

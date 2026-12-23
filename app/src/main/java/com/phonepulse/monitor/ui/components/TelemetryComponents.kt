@@ -213,6 +213,7 @@ fun SparklineChart(
     maxValue: Float? = null
 ) {
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val cleanValues = values.filter { it.isFinite() }
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -229,8 +230,8 @@ fun SparklineChart(
             strokeWidth = 1.dp.toPx()
         )
 
-        if (values.size < 2) {
-            if (values.size == 1) {
+        if (cleanValues.size < 2) {
+            if (cleanValues.size == 1) {
                 drawCircle(
                     color = lineColor,
                     radius = 3.dp.toPx(),
@@ -240,17 +241,17 @@ fun SparklineChart(
             return@Canvas
         }
 
-        val dataMin = minValue ?: (values.minOrNull() ?: 0f)
-        val dataMax = maxValue ?: (values.maxOrNull() ?: 100f)
+        val dataMin = minValue ?: (cleanValues.minOrNull() ?: 0f)
+        val dataMax = maxValue ?: (cleanValues.maxOrNull() ?: 100f)
         val span = (dataMax - dataMin).takeIf { it > 0.001f } ?: 1f
 
         val linePath = Path()
         val fillPath = Path()
-        val stepX = w / (values.size - 1).coerceAtLeast(1)
+        val stepX = w / (cleanValues.size - 1).coerceAtLeast(1)
         val padY = 4.dp.toPx()
         val usableH = (h - padY * 2f).coerceAtLeast(1f)
 
-        values.forEachIndexed { index, value ->
+        cleanValues.forEachIndexed { index, value ->
             val norm = ((value - dataMin) / span).coerceIn(0f, 1f)
             val x = index * stepX
             val y = h - padY - (norm * usableH)
@@ -262,7 +263,7 @@ fun SparklineChart(
                 linePath.lineTo(x, y)
                 fillPath.lineTo(x, y)
             }
-            if (index == values.lastIndex) {
+            if (index == cleanValues.lastIndex) {
                 fillPath.lineTo(x, h)
                 fillPath.close()
             }
@@ -287,7 +288,7 @@ fun SparklineChart(
             )
         )
 
-        val lastNorm = ((values.last() - dataMin) / span).coerceIn(0f, 1f)
+        val lastNorm = ((cleanValues.last() - dataMin) / span).coerceIn(0f, 1f)
         val lastY = h - padY - (lastNorm * usableH)
         drawCircle(
             color = lineColor,
