@@ -197,7 +197,7 @@ fun OverviewScreen(
         item {
             FluidEntrance(index = 4) {
                 TelemetrySectionCard(
-                    title = "Live Sampling & Diagnostics",
+                    title = "Sampling & Diagnostics",
                     icon = Icons.Rounded.Speed,
                     badgeText = if (uiState.samplingInterval == SamplingInterval.PAUSED) "PAUSED" else uiState.samplingInterval.label,
                     badgeColor = if (uiState.samplingInterval == SamplingInterval.PAUSED) {
@@ -207,20 +207,6 @@ fun OverviewScreen(
                     },
                     onClick = { showSamplingSheet = true }
                 ) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        SamplingInterval.entries.forEach { interval ->
-                            FilterChip(
-                                selected = uiState.samplingInterval == interval,
-                                onClick = { onSelectInterval(interval) },
-                                label = { Text(interval.label) }
-                            )
-                        }
-                    }
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -233,9 +219,9 @@ fun OverviewScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = null,
-                                modifier = Modifier.padding(end = 6.dp)
+                                modifier = Modifier.padding(end = 4.dp)
                             )
-                            Text("Sample")
+                            Text("Sample", maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = onExportReport,
@@ -245,9 +231,21 @@ fun OverviewScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Share,
                                 contentDescription = null,
-                                modifier = Modifier.padding(end = 6.dp)
+                                modifier = Modifier.padding(end = 4.dp)
                             )
-                            Text("Export JSON")
+                            Text("Export", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { showSamplingSheet = true },
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 4.dp)
+                            )
+                            Text("Rate", maxLines = 1)
                         }
                     }
 
@@ -272,7 +270,7 @@ fun OverviewScreen(
                             } else {
                                 val lastScore = uiState.lastCpuPulseOpsPerSec
                                 if (lastScore != null) {
-                                    "Run CPU Burst Check (Last: ${lastScore / 1_000_000}M ops/s)"
+                                    "CPU Burst Check (${lastScore / 1_000_000}M ops/s)"
                                 } else {
                                     "Run 2.5s CPU Burst Check"
                                 }

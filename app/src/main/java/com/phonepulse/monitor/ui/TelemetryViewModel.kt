@@ -20,6 +20,16 @@ import com.phonepulse.monitor.data.speedtest.SpeedTestEngine
 import com.phonepulse.monitor.data.speedtest.SpeedTestHistoryEntry
 import com.phonepulse.monitor.data.speedtest.SpeedTestLiveState
 import com.phonepulse.monitor.data.speedtest.SpeedTestPhase
+import com.phonepulse.monitor.data.vpn.AppFirewallAction
+import com.phonepulse.monitor.data.vpn.ConfigParseResult
+import com.phonepulse.monitor.data.vpn.FirewallRuleClassifier
+import com.phonepulse.monitor.data.vpn.PrivateDnsDetector
+import com.phonepulse.monitor.data.vpn.PrivateDnsStatus
+import com.phonepulse.monitor.data.vpn.ProfileStore
+import com.phonepulse.monitor.data.vpn.TungstenVpnProfile
+import com.phonepulse.monitor.data.vpn.UnifiedVpnMode
+import com.phonepulse.monitor.data.vpn.VerifiedExitInfo
+import com.phonepulse.monitor.data.vpn.WireGuardConfigParser
 import com.phonepulse.monitor.ui.theme.AppearanceConfig
 import com.phonepulse.monitor.ui.theme.AppearanceRepository
 import com.phonepulse.monitor.vpn.PulseFirewallVpnService
@@ -68,9 +78,15 @@ data class TelemetryUiState(
     val speedTestConfig: SpeedTestConfig = SpeedTestConfig(),
     val speedTestLive: SpeedTestLiveState = SpeedTestLiveState(),
     val speedTestHistory: List<SpeedTestHistoryEntry> = emptyList(),
-    // Firewall state
+    // Unified VPN & Firewall state
     val firewallConfig: FirewallConfig = FirewallConfig(),
     val firewallLiveStatus: FirewallLiveStatus = FirewallLiveStatus(),
+    val vpnProfiles: List<TungstenVpnProfile> = emptyList(),
+    val activeVpnProfileId: String? = null,
+    val privateDnsStatus: PrivateDnsStatus? = null,
+    val isOrbotInstalled: Boolean = false,
+    val profileImportMessage: String? = null,
+    val isVerifyingExit: Boolean = false,
     val firewallApps: List<FirewallAppEntry> = emptyList(),
     val firewallAppSearch: String = "",
     val firewallShowSystemApps: Boolean = false,
@@ -85,6 +101,7 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
     private val repository = TelemetryRepository(appContext)
     private val speedTestEngine = SpeedTestEngine(appContext)
     private val firewallRepository = FirewallRepository(appContext)
+    private val profileStore = ProfileStore(appContext)
     private val appearanceRepository = AppearanceRepository(appContext)
 
     private val _uiState = MutableStateFlow(
@@ -107,6 +124,7 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         restartPolling(SamplingInterval.NORMAL)
         observeFirewallBus()
         loadFirewallApps()
+        loadVpnProfilesAndEnvironment()
     }
 
     fun selectTab(tab: MonitorTab) {
@@ -328,6 +346,225 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(firewallShowSelectedOnly = selectedOnly) }
     }
 
+    private fun loadVpnProfilesAndEnvironment() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snap = profileStore.load()
+            val dnsStatus = runCatching { PrivateDnsDetector.inspect(appContext) }.getOrNull()
+            val orbotPresent = runCatching {
+                appContext.packageManager.getPackageInfo(FirewallRuleClassifier.ORBOT_PACKAGE, 0)
+                true
+            }.getOrDefault(false)
+            _uiState.update {
+                it.copy(
+                    vpnProfiles = snap.profiles,
+                    activeVpnProfileId = snap.activeProfile?.id,
+                    privateDnsStatus = dnsStatus,
+                    isOrbotInstalled = orbotPresent
+                )
+            }
+        }
+    }
+
+    fun refreshPrivateDnsStatus() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val status = runCatching { PrivateDnsDetector.inspect(appContext) }.getOrNull()
+            FirewallRuntimeBus.setPrivateDnsStatus(status)
+            _uiState.update { it.copy(privateDnsStatus = status) }
+        }
+    }
+
+    fun setUnifiedVpnMode(mode: UnifiedVpnMode) {
+        updateFirewallConfig { it.copy(unifiedMode = mode) }
+    }
+
+    fun selectVpnProfile(profileId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snap = profileStore.setActiveProfile(profileId)
+            _uiState.update {
+                it.copy(
+                    vpnProfiles = snap.profiles,
+                    activeVpnProfileId = snap.activeProfile?.id,
+                    profileImportMessage = null
+                )
+            }
+            PulseFirewallVpnService.reloadIfRunning(appContext)
+        }
+    }
+
+    fun importWireGuardConfText(rawText: String, aliasOverride: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            when (val parsed = WireGuardConfigParser.parse(rawText, aliasOverride = aliasOverride)) {
+                is ConfigParseResult.Success -> {
+                    val snap = profileStore.upsertProfile(parsed.profile, selectAsActive = true)
+                    _uiState.update {
+                        it.copy(
+                            vpnProfiles = snap.profiles,
+                            activeVpnProfileId = snap.activeProfile?.id,
+                            profileImportMessage = "Imported \"${parsed.profile.name}\" securely (AES-256-GCM)"
+                        )
+                    }
+                    PulseFirewallVpnService.reloadIfRunning(appContext)
+                }
+                is ConfigParseResult.Error -> {
+                    _uiState.update { it.copy(profileImportMessage = "Import error: ${parsed.message}") }
+                }
+            }
+        }
+    }
+
+    fun importWireGuardFileBytes(fileName: String, bytes: ByteArray) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (fileName.endsWith(".zip", ignoreCase = true)) {
+                val results = WireGuardConfigParser.extractConfsFromZip(bytes)
+                var imported = 0
+                var lastSnap = profileStore.load()
+                results.forEach { (_, res) ->
+                    if (res is ConfigParseResult.Success) {
+                        lastSnap = profileStore.upsertProfile(res.profile, selectAsActive = imported == 0)
+                        imported++
+                    }
+                }
+                _uiState.update {
+                    it.copy(
+                        vpnProfiles = lastSnap.profiles,
+                        activeVpnProfileId = lastSnap.activeProfile?.id,
+                        profileImportMessage = if (imported > 0) {
+                            "Imported $imported profile(s) from archive"
+                        } else {
+                            "No valid WireGuard .conf files found inside ZIP"
+                        }
+                    )
+                }
+                if (imported > 0) PulseFirewallVpnService.reloadIfRunning(appContext)
+            } else {
+                val raw = bytes.toString(Charsets.UTF_8)
+                val baseAlias = fileName.substringAfterLast('/').removeSuffix(".conf").takeIf { it.isNotBlank() }
+                when (val parsed = WireGuardConfigParser.parse(raw, aliasOverride = baseAlias)) {
+                    is ConfigParseResult.Success -> {
+                        val snap = profileStore.upsertProfile(parsed.profile, selectAsActive = true)
+                        _uiState.update {
+                            it.copy(
+                                vpnProfiles = snap.profiles,
+                                activeVpnProfileId = snap.activeProfile?.id,
+                                profileImportMessage = "Imported \"${parsed.profile.name}\""
+                            )
+                        }
+                        PulseFirewallVpnService.reloadIfRunning(appContext)
+                    }
+                    is ConfigParseResult.Error -> {
+                        _uiState.update { it.copy(profileImportMessage = "Import error: ${parsed.message}") }
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateProfileFailoverEndpoint(profileId: String, failoverEndpoint: String?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val clean = failoverEndpoint?.trim()?.takeIf { it.isNotEmpty() }
+            if (clean != null && !WireGuardConfigParser.isValidEndpoint(clean)) {
+                _uiState.update { it.copy(profileImportMessage = "Failover endpoint must be host:port") }
+                return@launch
+            }
+            val current = profileStore.load()
+            val target = current.profiles.firstOrNull { it.id == profileId } ?: return@launch
+            val snap = profileStore.upsertProfile(
+                target.copy(failoverEndpoint = clean, usingFailover = false),
+                selectAsActive = current.activeProfileId == profileId
+            )
+            _uiState.update {
+                it.copy(
+                    vpnProfiles = snap.profiles,
+                    profileImportMessage = if (clean != null) "Saved backup endpoint $clean" else "Cleared backup endpoint"
+                )
+            }
+        }
+    }
+
+    fun toggleProfileFailover(profileId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snap = profileStore.toggleFailover(profileId)
+            _uiState.update { it.copy(vpnProfiles = snap.profiles) }
+            PulseFirewallVpnService.reloadIfRunning(appContext)
+        }
+    }
+
+    fun deleteVpnProfile(profileId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snap = profileStore.deleteProfile(profileId)
+            _uiState.update {
+                it.copy(
+                    vpnProfiles = snap.profiles,
+                    activeVpnProfileId = snap.activeProfile?.id,
+                    profileImportMessage = "Profile removed"
+                )
+            }
+            PulseFirewallVpnService.reloadIfRunning(appContext)
+        }
+    }
+
+    fun clearProfileImportMessage() {
+        _uiState.update { it.copy(profileImportMessage = null) }
+    }
+
+    fun setPerAppRule(packageName: String, action: AppFirewallAction) {
+        updateFirewallConfig { cfg ->
+            val nextRules = cfg.perAppRules.toMutableMap()
+            if (action == AppFirewallAction.TUNNEL_SHIELD) {
+                nextRules.remove(packageName)
+            } else {
+                nextRules[packageName] = action
+            }
+            // Keep legacy sets clean/aligned for Shield-Only modes
+            val blocked = cfg.blockedPackages.toMutableSet().apply {
+                if (action == AppFirewallAction.BLOCKED_DROP) add(packageName) else remove(packageName)
+            }
+            val bypassed = cfg.bypassPackages.toMutableSet().apply {
+                if (action == AppFirewallAction.BYPASS_VPN) add(packageName) else remove(packageName)
+            }
+            cfg.copy(
+                perAppRules = nextRules,
+                blockedPackages = blocked,
+                bypassPackages = bypassed
+            )
+        }
+    }
+
+    /**
+     * Explicit user-triggered exit verification via Cloudflare trace.
+     * Never called automatically in background.
+     */
+    fun verifyTunnelConnection() {
+        if (_uiState.value.isVerifyingExit) return
+        _uiState.update { it.copy(isVerifyingExit = true) }
+        viewModelScope.launch {
+            val exitInfo = withContext(Dispatchers.IO) {
+                runCatching {
+                    val conn = (URL("https://1.1.1.1/cdn-cgi/trace").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 6000
+                        readTimeout = 6000
+                        useCaches = false
+                    }
+                    val lines = conn.inputStream.bufferedReader().use { it.readLines() }
+                    conn.disconnect()
+                    val ip = lines.firstOrNull { it.startsWith("ip=") }?.removePrefix("ip=")?.trim()
+                    val loc = lines.firstOrNull { it.startsWith("loc=") }?.removePrefix("loc=")?.trim()
+                    val colo = lines.firstOrNull { it.startsWith("colo=") }?.removePrefix("colo=")?.trim()
+                    if (!ip.isNullOrBlank()) {
+                        VerifiedExitInfo(
+                            publicIp = ip,
+                            countryCode = loc ?: "??",
+                            colo = colo ?: "Edge",
+                            checkedAtMillis = System.currentTimeMillis()
+                        )
+                    } else null
+                }.getOrNull()
+            }
+            FirewallRuntimeBus.setVerifiedExitInfo(exitInfo)
+            _uiState.update { it.copy(isVerifyingExit = false) }
+        }
+    }
+
     fun togglePackageBlocked(packageName: String) {
         updateFirewallConfig { cfg ->
             val next = cfg.blockedPackages.toMutableSet()
@@ -375,12 +612,9 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(isFirewallSelfCheckRunning = true, firewallSelfCheckReport = null) }
         viewModelScope.launch {
             val report = withContext(Dispatchers.IO) {
-                val privateDnsMode = runCatching {
-                    Settings.Global.getString(appContext.contentResolver, "private_dns_mode")
-                }.getOrNull() ?: "unknown"
-                val privateDnsSpec = runCatching {
-                    Settings.Global.getString(appContext.contentResolver, "private_dns_specifier")
-                }.getOrNull()
+                val dnsStatus = PrivateDnsDetector.inspect(appContext)
+                FirewallRuntimeBus.setPrivateDnsStatus(dnsStatus)
+                _uiState.update { it.copy(privateDnsStatus = dnsStatus) }
 
                 val dnsCheck = runCatching {
                     InetAddress.getByName("example.com").hostAddress
@@ -423,10 +657,10 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
                     appendLine("Internet Reachability: ${if (publicIp != null) "Online ($publicIp • $loc/$colo)" else "Offline / Blocked"}")
                     appendLine("DNS Lookup (example.com): ${dnsCheck ?: "Failed"}")
                     appendLine("Encrypted DoH Tunnel (HTTPS/443): ${if (dohReachable) "Healthy (HTTP 200)" else "Unavailable"}")
-                    append("Android Private DNS: $privateDnsMode")
-                    if (!privateDnsSpec.isNullOrBlank()) append(" ($privateDnsSpec)")
-                    if (privateDnsMode == "hostname") {
-                        append("\nTip: System Private DNS is forced to a custom hostname, which may bypass local NetShield unless set to Automatic or Off.")
+                    append("Android Private DNS: ${dnsStatus.mode}")
+                    if (!dnsStatus.serverName.isNullOrBlank()) append(" (${dnsStatus.serverName})")
+                    if (dnsStatus.isConflict) {
+                        append("\nWarning: ${dnsStatus.explanation}")
                     }
                 }
             }

@@ -77,13 +77,15 @@ class TungstenFirewallTileService : TileService() {
 
     private fun updateTileUi(isRunning: Boolean, blockedCount: Long) {
         val tile = qsTile ?: return
+        val status = FirewallRuntimeBus.liveStatus.value
         val cfg = runCatching { FirewallRepository(this).loadConfig() }.getOrNull()
         tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_shield)
         tile.label = getString(R.string.qs_firewall_label)
         tile.state = if (isRunning) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = if (isRunning) {
-                val modeName = cfg?.mode?.title ?: "Active"
+                val alias = status.activeProfileName
+                val modeName = alias ?: cfg?.unifiedMode?.shortTitle ?: "Active"
                 if (blockedCount > 0L) "$modeName • $blockedCount blk" else modeName
             } else {
                 "Off • Tap to shield"

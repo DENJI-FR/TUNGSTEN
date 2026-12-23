@@ -2,7 +2,7 @@
 
 **Tungsten** is an open-source, zero-root native Android diagnostics, customizable internet speedtest, and local `VpnService` firewall application built with **Kotlin**, **Jetpack Compose**, and **Material 3**.
 
-[![Download Latest APK](https://img.shields.io/badge/Download-Tungsten%20v1.4.0%20APK-38BDF8?style=for-the-badge)](https://github.com/DENJI-FR/PhonePulse/raw/v1.4.0/releases/Tungsten-v1.4.0-debug.apk)
+[![Download Latest APK](https://img.shields.io/badge/Download-Tungsten%20v2.0.0%20APK-38BDF8?style=for-the-badge)](https://github.com/DENJI-FR/PhonePulse/raw/v2.0.0/releases/Tungsten-v2.0.0-debug.apk)
 
 ---
 
@@ -21,15 +21,18 @@
 - **Endpoints**: Cloudflare Global Edge, Cloudflare `1.1.1.1`, or **Custom URLs** (ping, download, upload).
 - **Tuning**: `1–8` parallel streams, `5–30s` phase duration, `10–100 MB` download & `2–25 MB` upload payloads, `5–20` ping probes, TCP slow-start warmup discard, selectable units (`Mbps`, `MB/s`, `Kbps`), animated arc gauge, and persistent history.
 
-### 3. Resilient Local VPN Firewall & Encrypted DoH Shield (`Shield`)
-- **5G+ / Jio True5G Compatible**: Uses **Encrypted DNS-over-HTTPS (RFC 8484)** over port 443 (`AdGuard`, `Cloudflare Security`, `Cloudflare 1.1.1.1`, `DNS.SB`, `Mullvad`, `Google`), plus IPv6 & IPv4 UDP/53 forwarding, 60s sub-millisecond DNS cache, instant `TCP SYN -> RST|ACK` handling for Android Private DNS (`853`), and **Automatic Healthy Failover**.
-- **4 Firewall Modes**: `NetShield Encrypted DNS`, `Per-App Blocklist`, `Per-App Allowlist`, and `Kill-Switch Lockdown`.
-- **Privacy & Leak Protection**: NetShield ad/tracker/telemetry/DoH-canary filtering, custom domain blocklist, `allowBypass` disabled by default, live traffic logs, and an in-app **Test Connectivity, DoH & DNS** diagnostic check.
-  > *Note: Tungsten operates locally on-device with no remote exit servers; allowed traffic uses your carrier/Wi-Fi IP while DNS queries are encrypted and blocked apps/trackers are stopped locally.*
+### 3. Unified Full-Tunnel WireGuard VPN + NetShield Firewall (`Shield`)
+- **Single-`VpnService` Architecture**: Uses `com.wireguard.android:tunnel` (`libwg-go.so`) integrated directly inside `PulseFirewallVpnService` alongside Tungsten's Kotlin TUN/DoH shield (no second `VpnService` registered in Manifest), keeping APK size lean (`arm64-v8a` + `armeabi-v7a`) and supporting Android **Always-On VPN + Block connections without VPN**.
+- **3 Unified Modes**:
+  1. **Shield Only**: Local encrypted DoH (RFC 8484 over port 443) + IPv4/IPv6 UDP/53 + NetShield ad/tracker/telemetry blocking + 60s sub-millisecond DNS cache + per-app firewall.
+  2. **Full VPN + Shield**: Real remote WireGuard tunneling (`[Interface]` / `[Peer]`) + tunnel-internal DNS (`10.2.0.1` or NetShield DNS) + dual-stack IPv6 leak trapping + 5G+/464XLAT-safe `1280` MTU + Kill-Switch blackhole hold on unexpected tunnel drop.
+  3. **High Anonymity**: Strict no-logs default (RAM log ring buffer disabled & wiped on disconnect), randomized MTU/keepalive, AmneziaWG config metadata parsing, and Orbot (`org.torproject.android`) exemption hooks.
+- **Honest Profile Import & Verification**: Zero fake servers or dummy credentials. Import real `.conf`, `.zip`, clipboard configs, or camera QR codes encrypted at rest via **Android Keystore (`AES/GCM/NoPadding`)**, with optional user-triggered **Verify** exit check and **Android Private DNS (DoT port 853) Conflict Detector**.
+- **3-State Per-App Rules**: `Tunnel + Shield`, `Blocked (Drop)`, and `Bypass VPN` (with strict anti-leak invariant: `Blocked` apps never use `addDisallowedApplication()`).
 
 ### 4. Nothing OS Quick Settings & Shortcuts
-- **Native Quick Settings Tiles**: **Tungsten VPN** (1-tap shield toggle + blocked counter) and **Tungsten Stats** (live battery %, temp, RAM %).
-- **One-Tap Pinning**: Pin tiles directly from inside the app on Android 13+ / Nothing OS, plus launcher long-press shortcuts to Speedtest & Firewall.
+- **Native Quick Settings Tiles**: **Tungsten VPN** (1-tap shield/VPN toggle + active profile / blocked counter) and **Tungsten Stats** (live battery %, temp, RAM %).
+- **One-Tap Pinning**: Pin tiles directly from inside the app on Android 13+ / Nothing OS, plus launcher long-press shortcuts to Speedtest & Shield.
 
 ### 5. All-in-One `Settings` & HSV Color Circle Studio
 - **Design Styles**: Switch live between **Liquid Glass**, **Nothing Style** (pure `#000000` OLED + monospace), and **Material 3** (with Material You Dynamic Color).
@@ -43,15 +46,15 @@
 
 ## Installation
 
-1. Download **[Tungsten-v1.4.0-debug.apk](https://github.com/DENJI-FR/PhonePulse/raw/v1.4.0/releases/Tungsten-v1.4.0-debug.apk)** on your Android phone (Android 8.0 / API 26+).
+1. Download **[Tungsten-v2.0.0-debug.apk](https://github.com/DENJI-FR/PhonePulse/raw/v2.0.0/releases/Tungsten-v2.0.0-debug.apk)** on your Android phone (Android 8.0 / API 26+).
 2. Open the APK and allow **Install unknown apps** if prompted.
 3. Or install via ADB:
    ```bash
-   adb install Tungsten-v1.4.0-debug.apk
+   adb install Tungsten-v2.0.0-debug.apk
    ```
 
 ## Build from Source
 
 ```bash
-./gradlew lintDebug testDebugUnitTest assembleDebug
+gradle lintDebug testDebugUnitTest assembleDebug
 ```

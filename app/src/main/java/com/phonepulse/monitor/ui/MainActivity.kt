@@ -81,6 +81,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        telemetryViewModel.refreshPrivateDnsStatus()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShortcutIntent(intent)
@@ -160,16 +165,18 @@ fun TungstenApp(
                         }
                     },
                     actions = {
-                        if (uiState.firewallLiveStatus.isRunning) {
+                        val liveVpn = uiState.firewallLiveStatus
+                        if (liveVpn.isRunning) {
+                            val label = if (liveVpn.activeProfileName != null) "VPN ON" else "SHIELD ON"
                             StatusBadge(
-                                text = "SHIELD ON",
+                                text = label,
                                 color = PulseColors.EmeraldOk,
                                 modifier = Modifier.padding(end = 6.dp)
                             )
                         }
                         StatusBadge(
                             text = if (uiState.samplingInterval.millis > 0L) {
-                                "LIVE • ${uiState.samplingInterval.label}"
+                                uiState.samplingInterval.label
                             } else {
                                 "PAUSED"
                             },
@@ -262,10 +269,17 @@ fun TungstenApp(
                         )
                         MonitorTab.FIREWALL -> FirewallScreen(
                             uiState = uiState,
+                            onSetUnifiedMode = viewModel::setUnifiedVpnMode,
+                            onSelectVpnProfile = viewModel::selectVpnProfile,
+                            onDeleteVpnProfile = viewModel::deleteVpnProfile,
+                            onToggleFailover = viewModel::toggleProfileFailover,
+                            onSaveFailover = viewModel::updateProfileFailoverEndpoint,
+                            onImportConfText = viewModel::importWireGuardConfText,
+                            onImportConfBytes = viewModel::importWireGuardFileBytes,
+                            onVerifyConnection = viewModel::verifyTunnelConnection,
+                            onRefreshPrivateDns = viewModel::refreshPrivateDnsStatus,
                             onUpdateConfig = viewModel::updateFirewallConfig,
-                            onToggleBlockedPkg = viewModel::togglePackageBlocked,
-                            onToggleAllowedPkg = viewModel::togglePackageAllowed,
-                            onToggleBypassedPkg = viewModel::togglePackageBypassed,
+                            onSetPerAppRule = viewModel::setPerAppRule,
                             onSearchChange = viewModel::setFirewallAppSearch,
                             onShowSystemAppsChange = viewModel::setFirewallShowSystemApps,
                             onShowSelectedOnlyChange = viewModel::setFirewallShowSelectedOnly,

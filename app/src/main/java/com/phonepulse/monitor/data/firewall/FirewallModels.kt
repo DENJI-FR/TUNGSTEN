@@ -1,5 +1,12 @@
 package com.phonepulse.monitor.data.firewall
 
+import com.phonepulse.monitor.data.vpn.AppFirewallAction
+import com.phonepulse.monitor.data.vpn.MtuPreset
+import com.phonepulse.monitor.data.vpn.PrivateDnsStatus
+import com.phonepulse.monitor.data.vpn.TunnelConnectionState
+import com.phonepulse.monitor.data.vpn.UnifiedVpnMode
+import com.phonepulse.monitor.data.vpn.VerifiedExitInfo
+
 enum class FirewallMode(
     val title: String,
     val subtitle: String
@@ -97,12 +104,15 @@ enum class DnsProviderPreset(
 }
 
 data class FirewallConfig(
+    val unifiedMode: UnifiedVpnMode = UnifiedVpnMode.SHIELD_ONLY,
     val mode: FirewallMode = FirewallMode.DNS_SHIELD,
     val blockedPackages: Set<String> = emptySet(),
     val allowedPackages: Set<String> = emptySet(),
     val bypassPackages: Set<String> = emptySet(),
+    val perAppRules: Map<String, AppFirewallAction> = emptyMap(),
     val dnsPreset: DnsProviderPreset = DnsProviderPreset.ADGUARD_DNS,
     val customDnsIp: String = "1.1.1.1",
+    val preferProfileDns: Boolean = true,
     val useEncryptedDoh: Boolean = true,
     val autoFailoverDns: Boolean = true,
     val blockAdsAndTrackers: Boolean = true,
@@ -113,12 +123,35 @@ data class FirewallConfig(
     val autoProtectTungsten: Boolean = true,
     val allowLanTraffic: Boolean = false,
     val allowSystemBypass: Boolean = false,
+    val killSwitchHoldOnDrop: Boolean = true,
+    val mtuPreset: MtuPreset = MtuPreset.AUTO_5G_SAFE,
+    val customMtu: Int = 1280,
+    val strictNoLogsInAnonymity: Boolean = true,
+    val randomizeKeepaliveAndMtu: Boolean = true,
+    val chainViaOrbot: Boolean = false,
+    val orbotSocksHost: String = "127.0.0.1",
+    val orbotSocksPort: Int = 9050,
     val logBlockedTraffic: Boolean = true
 ) {
     fun resolvedDnsIp(): String {
         val raw = if (dnsPreset == DnsProviderPreset.CUSTOM) customDnsIp.trim() else dnsPreset.ip
         return raw.takeIf { isValidIpv4(it) } ?: "1.1.1.1"
     }
+
+    fun effectiveMtu(profileMtu: Int?): Int {
+        return when (mtuPreset) {
+            MtuPreset.AUTO_5G_SAFE -> 1280
+            MtuPreset.STANDARD_WG -> 1420
+            MtuPreset.PROFILE_DEFAULT -> (profileMtu ?: 1280).coerceIn(576, 1500)
+        }
+    }
+
+    fun effectiveLoggingEnabled(): Boolean =
+        if (unifiedMode == UnifiedVpnMode.HIGH_ANONYMITY && strictNoLogsInAnonymity) {
+            false
+        } else {
+            logBlockedTraffic
+        }
 
     companion object {
         private val IPV4_REGEX = Regex("^((25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\.){3}(25[0-5]|2[0-4]\\d|[01]?\\d\\d?)$")
@@ -150,9 +183,23 @@ data class FirewallLogEntry(
 
 data class FirewallLiveStatus(
     val isRunning: Boolean = false,
+    val unifiedMode: UnifiedVpnMode = UnifiedVpnMode.SHIELD_ONLY,
+    val tunnelState: TunnelConnectionState = TunnelConnectionState.DISCONNECTED,
     val activeMode: FirewallMode = FirewallMode.DNS_SHIELD,
     val activeFilterSummary: String = "Inactive",
     val activeTransportLabel: String = "Idle",
+    val activeProfileName: String? = null,
+    val activeEndpoint: String? = null,
+    val protocolLabel: String = "Standby",
+    val activeDnsLabel: String = "System DNS",
+    val handshakeAgeSeconds: Long? = null,
+    val rxBytes: Long = 0L,
+    val txBytes: Long = 0L,
+    val rxSpeedBps: Long = 0L,
+    val txSpeedBps: Long = 0L,
+    val isKillSwitchHolding: Boolean = false,
+    val privateDnsStatus: PrivateDnsStatus? = null,
+    val verifiedExitInfo: VerifiedExitInfo? = null,
     val blockedPacketCount: Long = 0L,
     val blockedBytes: Long = 0L,
     val ipv6PacketsDropped: Long = 0L,
