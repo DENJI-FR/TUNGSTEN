@@ -4,7 +4,7 @@
 
 ## Download APK
 
-Download the prebuilt **`app-debug.apk`** from the [Releases](../../releases/latest) page and install it on any Android 8.0+ (API 26+) device.
+- **Direct APK Download**: [PhonePulse-v1.0.0-debug.apk](https://github.com/DENJI-FR/PhonePulse/raw/main/releases/PhonePulse-v1.0.0-debug.apk) (Android 8.0+ / API 26+)
 
 ## Features
 

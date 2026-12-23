@@ -7,6 +7,7 @@ local.properties
 captures/
 .cxx/
 *.apk
+!releases/*.apk
 *.aab
 *.ap_
 *.dex
