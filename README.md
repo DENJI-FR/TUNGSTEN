@@ -1,4 +1,4 @@
-# Tungsten (Atomic No. 74 • W)
+# Tungsten #
 
 **Tungsten** is an open-source, zero-root native Android diagnostics, customizable internet speedtest, and local `VpnService` firewall application built with **Kotlin**, **Jetpack Compose**, and **Material 3**.
 
@@ -46,7 +46,7 @@
 
 ## Installation
 
-1. Download **[Tungsten-v2.0.0-debug.apk](https://github.com/DENJI-FR/PhonePulse/raw/v2.0.0/releases/Tungsten-v2.0.0-debug.apk)** on your Android phone (Android 8.0 / API 26+).
+1. Download **[Tungsten-v2.0.0-debug.apk](https://github.com/DENJI-FR/PhonePulse/raw/v2.
 2. Open the APK and allow **Install unknown apps** if prompted.
 3. Or install via ADB:
    ```bash
