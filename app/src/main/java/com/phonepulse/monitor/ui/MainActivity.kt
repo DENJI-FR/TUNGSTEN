@@ -17,11 +17,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Sensors
-import androidx.compose.material.icons.rounded.SettingsApplications
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -41,11 +40,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.phonepulse.monitor.ui.components.FloatingPillBottomBar
 import com.phonepulse.monitor.ui.components.StatusBadge
-import com.phonepulse.monitor.ui.screens.HardwareScreen
+import com.phonepulse.monitor.ui.screens.DeviceHubScreen
+import com.phonepulse.monitor.ui.screens.FirewallScreen
 import com.phonepulse.monitor.ui.screens.OverviewScreen
-import com.phonepulse.monitor.ui.screens.PowerScreen
-import com.phonepulse.monitor.ui.screens.SensorsScreen
-import com.phonepulse.monitor.ui.screens.SystemNetworkScreen
+import com.phonepulse.monitor.ui.screens.SpeedTestScreen
 import com.phonepulse.monitor.ui.theme.FluidMotion
 import com.phonepulse.monitor.ui.theme.PhonePulseTheme
 import com.phonepulse.monitor.ui.theme.PulseColors
@@ -82,6 +80,13 @@ fun PhonePulseApp(
                     )
                 },
                 actions = {
+                    if (uiState.firewallLiveStatus.isRunning) {
+                        StatusBadge(
+                            text = "VPN ON",
+                            color = PulseColors.EmeraldOk,
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                    }
                     StatusBadge(
                         text = if (uiState.samplingInterval.millis > 0L) {
                             "LIVE • ${uiState.samplingInterval.label}"
@@ -142,16 +147,32 @@ fun PhonePulseApp(
                             )
                         }
                     )
-                    MonitorTab.HARDWARE -> HardwareScreen(uiState = uiState)
-                    MonitorTab.POWER -> PowerScreen(uiState = uiState)
-                    MonitorTab.SYSTEM -> SystemNetworkScreen(
+                    MonitorTab.DEVICE -> DeviceHubScreen(
                         uiState = uiState,
-                        onPermissionUpdated = viewModel::refreshNow
-                    )
-                    MonitorTab.SENSORS -> SensorsScreen(
-                        uiState = uiState,
+                        onSelectSubTab = viewModel::selectDeviceSubTab,
+                        onPermissionUpdated = viewModel::refreshNow,
                         onToggleLiveSensors = viewModel::setLiveSensorsEnabled,
-                        onSearchQueryChange = viewModel::setSensorSearchQuery
+                        onSensorSearchChange = viewModel::setSensorSearchQuery
+                    )
+                    MonitorTab.SPEEDTEST -> SpeedTestScreen(
+                        uiState = uiState,
+                        onUpdateConfig = viewModel::updateSpeedTestConfig,
+                        onStartTest = viewModel::startSpeedTest,
+                        onStopTest = viewModel::stopSpeedTest,
+                        onClearHistory = viewModel::clearSpeedTestHistory
+                    )
+                    MonitorTab.FIREWALL -> FirewallScreen(
+                        uiState = uiState,
+                        onUpdateConfig = viewModel::updateFirewallConfig,
+                        onToggleBlockedPkg = viewModel::togglePackageBlocked,
+                        onToggleAllowedPkg = viewModel::togglePackageAllowed,
+                        onToggleBypassedPkg = viewModel::togglePackageBypassed,
+                        onSearchChange = viewModel::setFirewallAppSearch,
+                        onShowSystemAppsChange = viewModel::setFirewallShowSystemApps,
+                        onShowSelectedOnlyChange = viewModel::setFirewallShowSelectedOnly,
+                        onAddCustomDomain = viewModel::addCustomBlockedDomain,
+                        onRemoveCustomDomain = viewModel::removeCustomBlockedDomain,
+                        onClearLogs = viewModel::clearFirewallLogs
                     )
                 }
             }
@@ -169,8 +190,7 @@ fun PhonePulseApp(
 
 private fun tabIcon(tab: MonitorTab): ImageVector = when (tab) {
     MonitorTab.OVERVIEW -> Icons.Rounded.Dashboard
-    MonitorTab.HARDWARE -> Icons.Rounded.Memory
-    MonitorTab.POWER -> Icons.Rounded.BatteryChargingFull
-    MonitorTab.SYSTEM -> Icons.Rounded.SettingsApplications
-    MonitorTab.SENSORS -> Icons.Rounded.Sensors
+    MonitorTab.DEVICE -> Icons.Rounded.Devices
+    MonitorTab.SPEEDTEST -> Icons.Rounded.Speed
+    MonitorTab.FIREWALL -> Icons.Rounded.Security
 }

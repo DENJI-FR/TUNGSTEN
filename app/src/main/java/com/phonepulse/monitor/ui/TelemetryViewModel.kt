@@ -5,10 +5,21 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.phonepulse.monitor.data.collector.SnapshotExporter
 import com.phonepulse.monitor.data.collector.TelemetryRepository
+import com.phonepulse.monitor.data.firewall.FirewallAppEntry
+import com.phonepulse.monitor.data.firewall.FirewallConfig
+import com.phonepulse.monitor.data.firewall.FirewallLiveStatus
+import com.phonepulse.monitor.data.firewall.FirewallRepository
+import com.phonepulse.monitor.data.firewall.FirewallRuntimeBus
 import com.phonepulse.monitor.data.model.DeviceTelemetrySnapshot
 import com.phonepulse.monitor.data.model.LiveSensorValues
 import com.phonepulse.monitor.data.model.SamplingInterval
 import com.phonepulse.monitor.data.model.TelemetryHistory
+import com.phonepulse.monitor.data.speedtest.SpeedTestConfig
+import com.phonepulse.monitor.data.speedtest.SpeedTestEngine
+import com.phonepulse.monitor.data.speedtest.SpeedTestHistoryEntry
+import com.phonepulse.monitor.data.speedtest.SpeedTestLiveState
+import com.phonepulse.monitor.data.speedtest.SpeedTestPhase
+import com.phonepulse.monitor.vpn.PulseFirewallVpnService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -23,6 +34,12 @@ import kotlin.math.sqrt
 
 enum class MonitorTab(val title: String) {
     OVERVIEW("Overview"),
+    DEVICE("Device"),
+    SPEEDTEST("Speed"),
+    FIREWALL("Firewall")
+}
+
+enum class DeviceSubTab(val title: String) {
     HARDWARE("Hardware"),
     POWER("Power"),
     SYSTEM("System"),
@@ -33,17 +50,37 @@ data class TelemetryUiState(
     val snapshot: DeviceTelemetrySnapshot = DeviceTelemetrySnapshot(),
     val samplingInterval: SamplingInterval = SamplingInterval.NORMAL,
     val selectedTab: MonitorTab = MonitorTab.OVERVIEW,
+    val selectedDeviceSubTab: DeviceSubTab = DeviceSubTab.HARDWARE,
     val sensorSearchQuery: String = "",
     val isLiveSensorsStreaming: Boolean = false,
     val isCpuPulseRunning: Boolean = false,
-    val lastCpuPulseOpsPerSec: Long? = null
+    val lastCpuPulseOpsPerSec: Long? = null,
+    // Speedtest state
+    val speedTestConfig: SpeedTestConfig = SpeedTestConfig(),
+    val speedTestLive: SpeedTestLiveState = SpeedTestLiveState(),
+    val speedTestHistory: List<SpeedTestHistoryEntry> = emptyList(),
+    // Firewall state
+    val firewallConfig: FirewallConfig = FirewallConfig(),
+    val firewallLiveStatus: FirewallLiveStatus = FirewallLiveStatus(),
+    val firewallApps: List<FirewallAppEntry> = emptyList(),
+    val firewallAppSearch: String = "",
+    val firewallShowSystemApps: Boolean = false,
+    val firewallShowSelectedOnly: Boolean = false
 )
 
 class TelemetryViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = TelemetryRepository(application)
+    private val appContext = application.applicationContext
+    private val repository = TelemetryRepository(appContext)
+    private val speedTestEngine = SpeedTestEngine(appContext)
+    private val firewallRepository = FirewallRepository(appContext)
 
-    private val _uiState = MutableStateFlow(TelemetryUiState())
+    private val _uiState = MutableStateFlow(
+        TelemetryUiState(
+            speedTestHistory = speedTestEngine.loadHistory(),
+            firewallConfig = firewallRepository.loadConfig()
+        )
+    )
     val uiState: StateFlow<TelemetryUiState> = _uiState.asStateFlow()
 
     private var currentHistory = TelemetryHistory()
@@ -51,14 +88,26 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
     private var pollingJob: Job? = null
     private var sensorJob: Job? = null
     private var cpuPulseJob: Job? = null
+    private var speedTestJob: Job? = null
 
     init {
         restartPolling(SamplingInterval.NORMAL)
+        observeFirewallBus()
+        loadFirewallApps()
     }
 
     fun selectTab(tab: MonitorTab) {
         _uiState.update { it.copy(selectedTab = tab) }
-        setLiveSensorsEnabled(tab == MonitorTab.SENSORS)
+        val shouldStreamSensors = tab == MonitorTab.DEVICE &&
+            _uiState.value.selectedDeviceSubTab == DeviceSubTab.SENSORS
+        setLiveSensorsEnabled(shouldStreamSensors)
+    }
+
+    fun selectDeviceSubTab(subTab: DeviceSubTab) {
+        _uiState.update { it.copy(selectedDeviceSubTab = subTab) }
+        val shouldStreamSensors = _uiState.value.selectedTab == MonitorTab.DEVICE &&
+            subTab == DeviceSubTab.SENSORS
+        setLiveSensorsEnabled(shouldStreamSensors)
     }
 
     fun setSamplingInterval(interval: SamplingInterval) {
@@ -147,6 +196,155 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         return SnapshotExporter.toPrettyJson(_uiState.value.snapshot)
     }
 
+    // --- Speedtest actions ---
+
+    fun updateSpeedTestConfig(transform: (SpeedTestConfig) -> SpeedTestConfig) {
+        _uiState.update { it.copy(speedTestConfig = transform(it.speedTestConfig)) }
+    }
+
+    fun startSpeedTest() {
+        if (speedTestJob?.isActive == true) return
+        val config = _uiState.value.speedTestConfig
+        val net = _uiState.value.snapshot.network
+        val networkLabel = buildString {
+            append(net.transportType)
+            net.wifiSsid?.let { append(" ($it)") }
+            net.cellularCarrier?.takeIf { net.transportType == "Cellular" }?.let { append(" ($it)") }
+        }
+
+        speedTestJob = viewModelScope.launch {
+            runCatching {
+                speedTestEngine.runTest(config, networkLabel).collect { live ->
+                    _uiState.update { it.copy(speedTestLive = live) }
+                    if (live.phase == SpeedTestPhase.COMPLETE) {
+                        val entry = SpeedTestHistoryEntry(
+                            id = System.currentTimeMillis(),
+                            timestampMillis = System.currentTimeMillis(),
+                            serverName = config.serverPreset.displayName,
+                            networkLabel = networkLabel,
+                            modeLabel = config.mode.label,
+                            threads = config.parallelThreads,
+                            pingMs = live.pingMs,
+                            jitterMs = live.jitterMs,
+                            downloadMbps = live.downloadMbps,
+                            uploadMbps = live.uploadMbps
+                        )
+                        val updatedHistory = speedTestEngine.saveHistoryEntry(entry)
+                        _uiState.update { it.copy(speedTestHistory = updatedHistory) }
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        speedTestLive = it.speedTestLive.copy(
+                            phase = SpeedTestPhase.ERROR,
+                            errorMessage = err.message ?: "Speedtest interrupted"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun stopSpeedTest() {
+        speedTestJob?.cancel()
+        speedTestJob = null
+        _uiState.update {
+            it.copy(
+                speedTestLive = it.speedTestLive.copy(
+                    phase = SpeedTestPhase.IDLE,
+                    progress = 0f,
+                    currentSpeedMbps = 0f
+                )
+            )
+        }
+    }
+
+    fun clearSpeedTestHistory() {
+        speedTestEngine.clearHistory()
+        _uiState.update { it.copy(speedTestHistory = emptyList()) }
+    }
+
+    // --- Firewall actions ---
+
+    private fun observeFirewallBus() {
+        viewModelScope.launch {
+            FirewallRuntimeBus.liveStatus.collect { status ->
+                _uiState.update { it.copy(firewallLiveStatus = status) }
+            }
+        }
+    }
+
+    fun loadFirewallApps() {
+        viewModelScope.launch {
+            val apps = withContext(Dispatchers.IO) {
+                firewallRepository.loadNetworkApps()
+            }
+            _uiState.update { it.copy(firewallApps = apps) }
+        }
+    }
+
+    fun updateFirewallConfig(transform: (FirewallConfig) -> FirewallConfig) {
+        val updated = transform(_uiState.value.firewallConfig)
+        firewallRepository.saveConfig(updated)
+        _uiState.update { it.copy(firewallConfig = updated) }
+        PulseFirewallVpnService.reloadIfRunning(appContext)
+    }
+
+    fun setFirewallAppSearch(query: String) {
+        _uiState.update { it.copy(firewallAppSearch = query) }
+    }
+
+    fun setFirewallShowSystemApps(show: Boolean) {
+        _uiState.update { it.copy(firewallShowSystemApps = show) }
+    }
+
+    fun setFirewallShowSelectedOnly(selectedOnly: Boolean) {
+        _uiState.update { it.copy(firewallShowSelectedOnly = selectedOnly) }
+    }
+
+    fun togglePackageBlocked(packageName: String) {
+        updateFirewallConfig { cfg ->
+            val next = cfg.blockedPackages.toMutableSet()
+            if (!next.add(packageName)) next.remove(packageName)
+            cfg.copy(blockedPackages = next)
+        }
+    }
+
+    fun togglePackageAllowed(packageName: String) {
+        updateFirewallConfig { cfg ->
+            val next = cfg.allowedPackages.toMutableSet()
+            if (!next.add(packageName)) next.remove(packageName)
+            cfg.copy(allowedPackages = next)
+        }
+    }
+
+    fun togglePackageBypassed(packageName: String) {
+        updateFirewallConfig { cfg ->
+            val next = cfg.bypassPackages.toMutableSet()
+            if (!next.add(packageName)) next.remove(packageName)
+            cfg.copy(bypassPackages = next)
+        }
+    }
+
+    fun addCustomBlockedDomain(domain: String) {
+        val clean = domain.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore("/")
+        if (clean.isBlank() || !clean.contains(".")) return
+        updateFirewallConfig { cfg ->
+            cfg.copy(customBlockedDomains = cfg.customBlockedDomains + clean)
+        }
+    }
+
+    fun removeCustomBlockedDomain(domain: String) {
+        updateFirewallConfig { cfg ->
+            cfg.copy(customBlockedDomains = cfg.customBlockedDomains - domain)
+        }
+    }
+
+    fun clearFirewallLogs() {
+        FirewallRuntimeBus.clearLogsAndCounters()
+    }
+
     private fun restartPolling(interval: SamplingInterval) {
         pollingJob?.cancel()
         if (interval == SamplingInterval.PAUSED || interval.millis <= 0L) {
@@ -174,5 +372,6 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         pollingJob?.cancel()
         sensorJob?.cancel()
         cpuPulseJob?.cancel()
+        speedTestJob?.cancel()
     }
 }
