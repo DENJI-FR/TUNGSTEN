@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,26 +14,49 @@ import java.util.concurrent.atomic.AtomicLong
 
 object FirewallRuntimeBus {
     private val logIdSeq = AtomicLong(1L)
+    private val blockedPackets = AtomicLong(0L)
+    private val blockedBytes = AtomicLong(0L)
+    private val ipv6Dropped = AtomicLong(0L)
+    private val dnsTotal = AtomicLong(0L)
+    private val dnsBlocked = AtomicLong(0L)
+    private val dnsCacheHits = AtomicLong(0L)
+
+    private val logBuffer = ArrayDeque<FirewallLogEntry>(60)
+    @Volatile
+    private var lastTransport: String = "Idle"
+    @Volatile
+    private var lastEmitElapsedMs: Long = 0L
+
     private val _liveStatus = MutableStateFlow(FirewallLiveStatus())
     val liveStatus: StateFlow<FirewallLiveStatus> = _liveStatus.asStateFlow()
 
     fun setStarted(mode: FirewallMode, summary: String) {
+        lastTransport = "Starting..."
         _liveStatus.update {
             it.copy(
                 isRunning = true,
                 activeMode = mode,
                 activeFilterSummary = summary,
+                activeTransportLabel = lastTransport,
                 startedAtMillis = it.startedAtMillis ?: System.currentTimeMillis(),
                 lastError = null
             )
         }
     }
 
+    fun setTransportLabel(label: String) {
+        if (lastTransport == label) return
+        lastTransport = label
+        publishIfThrottled(force = true)
+    }
+
     fun setStopped(error: String? = null) {
+        lastTransport = "Idle"
         _liveStatus.update {
             it.copy(
                 isRunning = false,
                 activeFilterSummary = if (error != null) "Error" else "Inactive",
+                activeTransportLabel = "Idle",
                 startedAtMillis = null,
                 lastError = error
             )
@@ -46,59 +70,94 @@ object FirewallRuntimeBus {
         isIpv6: Boolean,
         recordLog: Boolean
     ) {
-        _liveStatus.update { current ->
-            val action = if (isIpv6) TrafficAction.BLOCKED_IPV6 else TrafficAction.BLOCKED
-            val updatedLogs = if (recordLog) {
-                val entry = FirewallLogEntry(
+        blockedPackets.incrementAndGet()
+        blockedBytes.addAndGet(bytes.coerceAtLeast(0).toLong())
+        if (isIpv6) ipv6Dropped.incrementAndGet()
+
+        if (recordLog) {
+            appendLog(
+                FirewallLogEntry(
                     id = logIdSeq.getAndIncrement(),
                     timestampMillis = System.currentTimeMillis(),
                     protocol = protocol,
                     destination = destination,
-                    action = action,
+                    action = if (isIpv6) TrafficAction.BLOCKED_IPV6 else TrafficAction.BLOCKED,
                     bytes = bytes
                 )
-                (listOf(entry) + current.recentLogs).take(60)
-            } else current.recentLogs
-
-            current.copy(
-                blockedPacketCount = current.blockedPacketCount + 1L,
-                blockedBytes = current.blockedBytes + bytes.coerceAtLeast(0).toLong(),
-                ipv6PacketsDropped = current.ipv6PacketsDropped + if (isIpv6) 1L else 0L,
-                recentLogs = updatedLogs
             )
         }
+        publishIfThrottled(force = false)
     }
 
     fun recordDnsEvent(
         domain: String,
         blocked: Boolean,
         bytes: Int,
+        cacheHit: Boolean,
         recordLog: Boolean
     ) {
-        _liveStatus.update { current ->
-            val updatedLogs = if (recordLog) {
-                val entry = FirewallLogEntry(
+        dnsTotal.incrementAndGet()
+        if (blocked) {
+            dnsBlocked.incrementAndGet()
+            blockedPackets.incrementAndGet()
+            blockedBytes.addAndGet(bytes.coerceAtLeast(0).toLong())
+        }
+        if (cacheHit) {
+            dnsCacheHits.incrementAndGet()
+        }
+
+        if (recordLog) {
+            appendLog(
+                FirewallLogEntry(
                     id = logIdSeq.getAndIncrement(),
                     timestampMillis = System.currentTimeMillis(),
-                    protocol = "DNS",
+                    protocol = if (cacheHit) "DNS⚡" else "DNS",
                     destination = domain,
                     action = if (blocked) TrafficAction.FILTERED_DNS else TrafficAction.ALLOWED_DNS,
                     bytes = bytes
                 )
-                (listOf(entry) + current.recentLogs).take(60)
-            } else current.recentLogs
+            )
+        }
+        publishIfThrottled(force = false)
+    }
 
-            current.copy(
-                dnsQueriesTotal = current.dnsQueriesTotal + 1L,
-                dnsQueriesBlocked = current.dnsQueriesBlocked + if (blocked) 1L else 0L,
-                blockedPacketCount = current.blockedPacketCount + if (blocked) 1L else 0L,
-                blockedBytes = current.blockedBytes + if (blocked) bytes.coerceAtLeast(0).toLong() else 0L,
-                recentLogs = updatedLogs
+    private fun appendLog(entry: FirewallLogEntry) {
+        synchronized(logBuffer) {
+            if (logBuffer.size >= 50) {
+                logBuffer.removeLast()
+            }
+            logBuffer.addFirst(entry)
+        }
+    }
+
+    private fun publishIfThrottled(force: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastEmitElapsedMs < 280L) return
+        lastEmitElapsedMs = now
+
+        val logsSnapshot = synchronized(logBuffer) { logBuffer.toList() }
+        _liveStatus.update {
+            it.copy(
+                activeTransportLabel = lastTransport,
+                blockedPacketCount = blockedPackets.get(),
+                blockedBytes = blockedBytes.get(),
+                ipv6PacketsDropped = ipv6Dropped.get(),
+                dnsQueriesTotal = dnsTotal.get(),
+                dnsQueriesBlocked = dnsBlocked.get(),
+                dnsCacheHits = dnsCacheHits.get(),
+                recentLogs = logsSnapshot
             )
         }
     }
 
     fun clearLogsAndCounters() {
+        blockedPackets.set(0L)
+        blockedBytes.set(0L)
+        ipv6Dropped.set(0L)
+        dnsTotal.set(0L)
+        dnsBlocked.set(0L)
+        dnsCacheHits.set(0L)
+        synchronized(logBuffer) { logBuffer.clear() }
         _liveStatus.update {
             it.copy(
                 blockedPacketCount = 0L,
@@ -106,6 +165,7 @@ object FirewallRuntimeBus {
                 ipv6PacketsDropped = 0L,
                 dnsQueriesTotal = 0L,
                 dnsQueriesBlocked = 0L,
+                dnsCacheHits = 0L,
                 recentLogs = emptyList()
             )
         }
@@ -134,6 +194,8 @@ class FirewallRepository(context: Context) {
             bypassPackages = prefs.getStringSet(KEY_BYPASS_PKGS, emptySet())?.toSet() ?: emptySet(),
             dnsPreset = dnsPreset,
             customDnsIp = prefs.getString(KEY_CUSTOM_DNS, "1.1.1.1") ?: "1.1.1.1",
+            useEncryptedDoh = prefs.getBoolean(KEY_USE_DOH, true),
+            autoFailoverDns = prefs.getBoolean(KEY_AUTO_FAILOVER, true),
             blockAdsAndTrackers = prefs.getBoolean(KEY_BLOCK_ADS, true),
             blockTelemetryDomains = prefs.getBoolean(KEY_BLOCK_TELEMETRY, true),
             blockDohBypass = prefs.getBoolean(KEY_BLOCK_DOH, true),
@@ -154,6 +216,8 @@ class FirewallRepository(context: Context) {
             .putStringSet(KEY_BYPASS_PKGS, config.bypassPackages)
             .putString(KEY_DNS_PRESET, config.dnsPreset.name)
             .putString(KEY_CUSTOM_DNS, config.customDnsIp)
+            .putBoolean(KEY_USE_DOH, config.useEncryptedDoh)
+            .putBoolean(KEY_AUTO_FAILOVER, config.autoFailoverDns)
             .putBoolean(KEY_BLOCK_ADS, config.blockAdsAndTrackers)
             .putBoolean(KEY_BLOCK_TELEMETRY, config.blockTelemetryDomains)
             .putBoolean(KEY_BLOCK_DOH, config.blockDohBypass)
@@ -202,6 +266,8 @@ class FirewallRepository(context: Context) {
         private const val KEY_BYPASS_PKGS = "bypass_pkgs"
         private const val KEY_DNS_PRESET = "dns_preset"
         private const val KEY_CUSTOM_DNS = "custom_dns"
+        private const val KEY_USE_DOH = "use_doh"
+        private const val KEY_AUTO_FAILOVER = "auto_failover"
         private const val KEY_BLOCK_ADS = "block_ads"
         private const val KEY_BLOCK_TELEMETRY = "block_telemetry"
         private const val KEY_BLOCK_DOH = "block_doh"

@@ -7,12 +7,17 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
 import android.net.IpPrefix
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.phonepulse.monitor.R
+import com.phonepulse.monitor.data.firewall.DnsProviderPreset
 import com.phonepulse.monitor.data.firewall.FirewallConfig
 import com.phonepulse.monitor.data.firewall.FirewallMode
 import com.phonepulse.monitor.data.firewall.FirewallRepository
@@ -31,18 +36,33 @@ import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import javax.net.ssl.HttpsURLConnection
 
 class PulseFirewallVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val dnsExecutor = Executors.newFixedThreadPool(8)
     private var tunPfd: ParcelFileDescriptor? = null
     private var packetLoopJob: Job? = null
     private lateinit var repository: FirewallRepository
+    private lateinit var connectivityManager: ConnectivityManager
     private val writeLock = Any()
+
+    private data class CachedDnsReply(
+        val payload: ByteArray,
+        val expiresAtElapsedMs: Long
+    )
+
+    private val dnsCache = ConcurrentHashMap<String, CachedDnsReply>()
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
         super.onCreate()
         repository = FirewallRepository(this)
+        connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         ensureNotificationChannel()
     }
 
@@ -80,6 +100,7 @@ class PulseFirewallVpnService : VpnService() {
         packetLoopJob?.cancel()
         runCatching { tunPfd?.close() }
         tunPfd = null
+        dnsCache.clear()
 
         val pfd = try {
             establishTunnel(config)
@@ -96,6 +117,8 @@ class PulseFirewallVpnService : VpnService() {
         }
 
         tunPfd = pfd
+        registerUnderlyingNetworkTracker()
+        syncUnderlyingNetworks()
         FirewallRuntimeBus.setStarted(config.mode, summary)
 
         packetLoopJob = serviceScope.launch {
@@ -109,22 +132,25 @@ class PulseFirewallVpnService : VpnService() {
             .setMtu(1500)
             .addAddress("10.10.250.2", 32)
 
-        // Never call allowBypass() unless user explicitly opts in — prevents apps from leaking around VPN!
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { builder.setMetered(false) }
+        }
+
+        // Only call allowBypass() if user explicitly opted in
         if (config.allowSystemBypass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { builder.allowBypass() }
         }
 
         when (config.mode) {
             FirewallMode.DNS_SHIELD -> {
-                // Route ONLY the virtual DNS server IPs (IPv4 + IPv6) so Jio True5G / 464XLAT data never loses internet!
+                // Route ONLY virtual DNS IPs (IPv4 + IPv6) so 5G+/464XLAT data runs natively without breaking internet
                 builder.addDnsServer("10.10.250.1")
                 builder.addRoute("10.10.250.1", 32)
                 builder.addAddress("fd00:10:10::2", 128)
                 builder.addDnsServer("fd00:10:10::1")
                 builder.addRoute("fd00:10:10::1", 128)
-                if (config.autoProtectTungsten) {
-                    runCatching { builder.addDisallowedApplication(packageName) }
-                }
+                // Always exclude Tungsten itself in DNS_SHIELD so its DoH/UDP forwarder sockets never loop!
+                runCatching { builder.addDisallowedApplication(packageName) }
             }
             FirewallMode.PER_APP_BLOCKLIST -> {
                 val targets = config.blockedPackages
@@ -179,6 +205,44 @@ class PulseFirewallVpnService : VpnService() {
         return builder.establish()
     }
 
+    private fun registerUnderlyingNetworkTracker() {
+        if (networkCallback != null) return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = syncUnderlyingNetworks()
+            override fun onLost(network: Network) = syncUnderlyingNetworks()
+        }
+        networkCallback = cb
+        runCatching { connectivityManager.registerDefaultNetworkCallback(cb) }
+    }
+
+    private fun unregisterUnderlyingNetworkTracker() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        runCatching { connectivityManager.unregisterNetworkCallback(cb) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getPhysicalNetworks(): Array<Network> {
+        return runCatching {
+            connectivityManager.allNetworks.filter { net ->
+                val caps = connectivityManager.getNetworkCapabilities(net) ?: return@filter false
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }.toTypedArray()
+        }.getOrDefault(emptyArray())
+    }
+
+    private fun syncUnderlyingNetworks() {
+        val physical = getPhysicalNetworks()
+        runCatching {
+            if (physical.isNotEmpty()) {
+                setUnderlyingNetworks(physical)
+            } else {
+                setUnderlyingNetworks(null)
+            }
+        }
+    }
+
     private fun excludeLanSubnetsIfWanted(builder: Builder, config: FirewallConfig) {
         if (!config.allowLanTraffic || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val lanCidrs = listOf(
@@ -200,7 +264,6 @@ class PulseFirewallVpnService : VpnService() {
         val input = FileInputStream(pfd.fileDescriptor)
         val output = FileOutputStream(pfd.fileDescriptor)
         val buffer = ByteArray(32767)
-        val upstreamIp = config.resolvedDnsIp()
 
         try {
             while (serviceScope.isActive) {
@@ -211,8 +274,19 @@ class PulseFirewallVpnService : VpnService() {
                 if (config.mode == FirewallMode.DNS_SHIELD) {
                     val dnsQuery = PacketCodec.parseUdpDnsQuery(packetCopy, length)
                     if (dnsQuery != null) {
-                        serviceScope.launch {
-                            handleDnsPacket(dnsQuery, upstreamIp, config, output)
+                        dnsExecutor.execute {
+                            handleDnsPacket(dnsQuery, config, output)
+                        }
+                        continue
+                    }
+                    // Fail fast on TCP SYN (e.g. Android Private DNS probe on port 853 or TCP/53)
+                    val tcpRst = PacketCodec.buildTcpResetIfSyn(packetCopy, length)
+                    if (tcpRst != null) {
+                        synchronized(writeLock) {
+                            runCatching {
+                                output.write(tcpRst)
+                                output.flush()
+                            }
                         }
                         continue
                     }
@@ -246,43 +320,183 @@ class PulseFirewallVpnService : VpnService() {
 
     private fun handleDnsPacket(
         dnsPacket: PacketCodec.DnsPacket,
-        upstreamIp: String,
         config: FirewallConfig,
         tunOutput: FileOutputStream
     ) {
         val domain = dnsPacket.queryDomain ?: "unknown"
         val isDomainBlocked = PacketCodec.shouldBlockDomain(domain, config)
 
-        FirewallRuntimeBus.recordDnsEvent(
-            domain = domain,
-            blocked = isDomainBlocked,
-            bytes = dnsPacket.dnsPayload.size,
-            recordLog = config.logBlockedTraffic
-        )
+        if (isDomainBlocked) {
+            FirewallRuntimeBus.recordDnsEvent(
+                domain = domain,
+                blocked = true,
+                bytes = dnsPacket.dnsPayload.size,
+                cacheHit = false,
+                recordLog = config.logBlockedTraffic
+            )
+            val blockedReply = PacketCodec.buildBlockedDnsPayload(dnsPacket.dnsPayload, rcode = 3)
+            if (blockedReply != null) {
+                writeTunPacket(tunOutput, PacketCodec.buildUdpResponsePacket(dnsPacket, blockedReply))
+            }
+            return
+        }
 
-        val responseDns: ByteArray? = if (isDomainBlocked) {
-            PacketCodec.buildBlockedDnsPayload(dnsPacket.dnsPayload, rcode = 3)
-        } else {
-            forwardDnsToUpstream(dnsPacket.dnsPayload, upstreamIp)
+        // Check 60s in-memory cache first for sub-millisecond response
+        val cacheKey = "${domain.lowercase()}:${dnsPacket.queryType ?: 0}"
+        val nowMs = SystemClock.elapsedRealtime()
+        val cached = dnsCache[cacheKey]
+        if (cached != null && nowMs < cached.expiresAtElapsedMs) {
+            FirewallRuntimeBus.recordDnsEvent(
+                domain = domain,
+                blocked = false,
+                bytes = dnsPacket.dnsPayload.size,
+                cacheHit = true,
+                recordLog = config.logBlockedTraffic
+            )
+            val rewritten = PacketCodec.rewriteDnsTxId(cached.payload, dnsPacket.dnsPayload)
+            writeTunPacket(tunOutput, PacketCodec.buildUdpResponsePacket(dnsPacket, rewritten))
+            return
+        }
+
+        val (responseDns, transportUsed) = resolveUpstreamDns(dnsPacket.dnsPayload, config)
+        if (transportUsed != null) {
+            FirewallRuntimeBus.setTransportLabel(transportUsed)
         }
 
         if (responseDns != null) {
-            val replyIpPacket = PacketCodec.buildUdpResponsePacket(dnsPacket, responseDns)
-            synchronized(writeLock) {
-                runCatching {
-                    tunOutput.write(replyIpPacket)
-                    tunOutput.flush()
-                }
+            if (dnsCache.size > 400) dnsCache.clear()
+            dnsCache[cacheKey] = CachedDnsReply(
+                payload = responseDns,
+                expiresAtElapsedMs = nowMs + 60_000L
+            )
+            FirewallRuntimeBus.recordDnsEvent(
+                domain = domain,
+                blocked = false,
+                bytes = dnsPacket.dnsPayload.size,
+                cacheHit = false,
+                recordLog = config.logBlockedTraffic
+            )
+            writeTunPacket(tunOutput, PacketCodec.buildUdpResponsePacket(dnsPacket, responseDns))
+        } else {
+            // Return SERVFAIL immediately so apps/OS don't hang waiting 10s
+            FirewallRuntimeBus.recordDnsEvent(
+                domain = "$domain (unreachable)",
+                blocked = false,
+                bytes = dnsPacket.dnsPayload.size,
+                cacheHit = false,
+                recordLog = config.logBlockedTraffic
+            )
+            val servfail = PacketCodec.buildBlockedDnsPayload(dnsPacket.dnsPayload, rcode = 2)
+            if (servfail != null) {
+                writeTunPacket(tunOutput, PacketCodec.buildUdpResponsePacket(dnsPacket, servfail))
             }
         }
     }
 
-    private fun forwardDnsToUpstream(queryPayload: ByteArray, upstreamIp: String): ByteArray? {
+    private fun writeTunPacket(tunOutput: FileOutputStream, packet: ByteArray) {
+        synchronized(writeLock) {
+            runCatching {
+                tunOutput.write(packet)
+                tunOutput.flush()
+            }
+        }
+    }
+
+    private fun resolveUpstreamDns(
+        queryPayload: ByteArray,
+        config: FirewallConfig
+    ): Pair<ByteArray?, String?> {
+        val preset = config.dnsPreset
+
+        // 1. Primary Encrypted DoH (port 443 — bypasses carrier UDP/53 blocks and works over IPv6/464XLAT)
+        if (config.useEncryptedDoh && preset.dohUrl != null) {
+            val dohResp = forwardDnsOverHttps(queryPayload, preset.dohUrl, timeoutMs = 2500)
+            if (dohResp != null) return dohResp to "DoH • ${preset.label}"
+        }
+
+        // 2. Primary IPv6 UDP/53 (works natively on IPv6-only cellular networks like Jio True5G)
+        preset.ipv6?.let { ipv6Addr ->
+            val v6Resp = forwardDnsOverUdp(queryPayload, ipv6Addr, timeoutMs = 1500)
+            if (v6Resp != null) return v6Resp to "IPv6 UDP • ${preset.label}"
+        }
+
+        // 3. Primary IPv4 UDP/53
+        val v4Ip = config.resolvedDnsIp()
+        val v4Resp = forwardDnsOverUdp(queryPayload, v4Ip, timeoutMs = 1500)
+        if (v4Resp != null) return v4Resp to "UDP/53 • $v4Ip"
+
+        // 4. Automatic Healthy Failover (prevents Mullvad/ISP-blocked resolvers from dropping internet)
+        if (config.autoFailoverDns) {
+            val failoverDohUrls = listOf(
+                DnsProviderPreset.ADGUARD_DNS.dohUrl!! to "Failover DoH • AdGuard",
+                DnsProviderPreset.CLOUDFLARE_FAST.dohUrl!! to "Failover DoH • 1.1.1.1",
+                DnsProviderPreset.GOOGLE.dohUrl!! to "Failover DoH • 8.8.8.8"
+            )
+            for ((url, label) in failoverDohUrls) {
+                if (url == preset.dohUrl) continue
+                val resp = forwardDnsOverHttps(queryPayload, url, timeoutMs = 2500)
+                if (resp != null) return resp to label
+            }
+
+            val failoverUdpIps = listOf(
+                "2606:4700:4700::1111" to "Failover IPv6 • 1.1.1.1",
+                "94.140.14.14" to "Failover UDP • AdGuard",
+                "8.8.8.8" to "Failover UDP • 8.8.8.8"
+            )
+            for ((ip, label) in failoverUdpIps) {
+                val resp = forwardDnsOverUdp(queryPayload, ip, timeoutMs = 1500)
+                if (resp != null) return resp to label
+            }
+        }
+
+        return null to null
+    }
+
+    private fun forwardDnsOverHttps(
+        queryPayload: ByteArray,
+        dohUrl: String,
+        timeoutMs: Int
+    ): ByteArray? {
+        var conn: HttpsURLConnection? = null
+        return try {
+            conn = (URL(dohUrl).openConnection() as HttpsURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                doOutput = true
+                useCaches = false
+                setRequestProperty("Content-Type", "application/dns-message")
+                setRequestProperty("Accept", "application/dns-message")
+            }
+            conn.outputStream.use { out ->
+                out.write(queryPayload)
+                out.flush()
+            }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.use { it.readBytes() }.takeIf { it.size >= 12 }
+            } else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    private fun forwardDnsOverUdp(
+        queryPayload: ByteArray,
+        upstreamIp: String,
+        timeoutMs: Int
+    ): ByteArray? {
         var socket: DatagramSocket? = null
         return try {
             socket = DatagramSocket()
             protect(socket)
-            socket.soTimeout = 3500
+            // Bind to active physical network when available for reliable 464XLAT/IPv6 routing
+            val physical = getPhysicalNetworks().firstOrNull()
+            if (physical != null) {
+                runCatching { physical.bindSocket(socket) }
+            }
+            socket.soTimeout = timeoutMs
             val address = InetAddress.getByName(upstreamIp)
             val request = DatagramPacket(queryPayload, queryPayload.size, address, 53)
             socket.send(request)
@@ -290,7 +504,7 @@ class PulseFirewallVpnService : VpnService() {
             val respBuffer = ByteArray(4096)
             val respPacket = DatagramPacket(respBuffer, respBuffer.size)
             socket.receive(respPacket)
-            respBuffer.copyOf(respPacket.length)
+            respBuffer.copyOf(respPacket.length).takeIf { it.size >= 12 }
         } catch (_: Throwable) {
             null
         } finally {
@@ -299,10 +513,12 @@ class PulseFirewallVpnService : VpnService() {
     }
 
     private fun stopFirewall() {
+        unregisterUnderlyingNetworkTracker()
         packetLoopJob?.cancel()
         packetLoopJob = null
         runCatching { tunPfd?.close() }
         tunPfd = null
+        dnsCache.clear()
         FirewallRuntimeBus.setStopped()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -314,18 +530,24 @@ class PulseFirewallVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        unregisterUnderlyingNetworkTracker()
         packetLoopJob?.cancel()
         runCatching { tunPfd?.close() }
         tunPfd = null
+        dnsCache.clear()
         FirewallRuntimeBus.setStopped()
         serviceScope.cancel()
+        dnsExecutor.shutdownNow()
         super.onDestroy()
     }
 
     private fun buildSummary(config: FirewallConfig): String = when (config.mode) {
         FirewallMode.PER_APP_BLOCKLIST -> "${config.blockedPackages.size} apps blocked • IPv6 guard ${if (config.blockIpv6) "ON" else "OFF"}"
         FirewallMode.PER_APP_ALLOWLIST -> "${config.allowedPackages.size} apps allowed • IPv6 guard ${if (config.blockIpv6) "ON" else "OFF"}"
-        FirewallMode.DNS_SHIELD -> "DNS ${config.resolvedDnsIp()} • ${if (config.blockIpv6) "IPv6 Sinkhole ON" else "IPv4 DNS"}"
+        FirewallMode.DNS_SHIELD -> {
+            val modeTag = if (config.useEncryptedDoh && config.dnsPreset.dohUrl != null) "DoH" else "DNS"
+            "$modeTag • ${config.dnsPreset.label} (${config.dnsPreset.region})"
+        }
         FirewallMode.STRICT_LOCKDOWN -> "Zero-Leak Lockdown (${config.bypassPackages.size} bypassed)"
     }
 

@@ -1,7 +1,6 @@
 package com.phonepulse.monitor.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -16,6 +15,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -36,15 +37,31 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,13 +73,19 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phonepulse.monitor.data.model.HealthSeverity
+import com.phonepulse.monitor.data.model.TungstenFacts
 import com.phonepulse.monitor.ui.MonitorTab
 import com.phonepulse.monitor.ui.theme.AppDesignStyle
 import com.phonepulse.monitor.ui.theme.FluidMotion
@@ -71,7 +94,10 @@ import com.phonepulse.monitor.ui.theme.MotionSpeed
 import com.phonepulse.monitor.ui.theme.PulseColors
 import com.phonepulse.monitor.ui.theme.TabularNumberStyle
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -81,17 +107,23 @@ fun FluidEntrance(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val appearance = LocalAppearance.current
+    var alreadyShown by rememberSaveable { mutableStateOf(false) }
+
+    if (appearance.motionSpeed == MotionSpeed.REDUCED || alreadyShown) {
+        Box(modifier = modifier) { content() }
+        return
+    }
+
     val alphaAnim = remember { Animatable(0f) }
-    val offsetYAnim = remember { Animatable(22f) }
+    val offsetYAnim = remember { Animatable(14f) }
 
     LaunchedEffect(Unit) {
-        val staggerDelay = (index.coerceIn(0, 6) * 40L)
-        if (staggerDelay > 0L) kotlinx.coroutines.delay(staggerDelay)
-        alphaAnim.animateTo(1f, tween(durationMillis = 320, easing = FastOutSlowInEasing))
+        val duration = if (appearance.motionSpeed == MotionSpeed.SNAPPY) 140 else 220
+        alphaAnim.animateTo(1f, tween(durationMillis = duration, easing = FastOutSlowInEasing))
+        alreadyShown = true
     }
     LaunchedEffect(Unit) {
-        val staggerDelay = (index.coerceIn(0, 6) * 40L)
-        if (staggerDelay > 0L) kotlinx.coroutines.delay(staggerDelay)
         offsetYAnim.animateTo(0f, FluidMotion.smoothSpring())
     }
 
@@ -110,42 +142,48 @@ fun FluidPulseEmblem(
     loadRatio: Float,
     isActive: Boolean,
     isBurstRunning: Boolean,
+    onTap: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "pulse_emblem")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (isBurstRunning) 1100 else 2800,
-                easing = LinearEasing
+    val appearance = LocalAppearance.current
+    val shouldAnimate = isActive && appearance.motionSpeed != MotionSpeed.REDUCED
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+
+    val phase: Float
+    val breathe: Float
+    if (shouldAnimate) {
+        val transition = rememberInfiniteTransition(label = "pulse_emblem")
+        val animPhase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = if (isBurstRunning) 1000 else 3000,
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
             ),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_phase"
-    )
-    val breathe by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (isBurstRunning) 750 else 2200,
-                easing = FastOutSlowInEasing
+            label = "wave_phase"
+        )
+        val animBreathe by transition.animateFloat(
+            initialValue = 0.96f,
+            targetValue = 1.04f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = if (isBurstRunning) 800 else 2400,
+                    easing = FastOutSlowInEasing
+                ),
+                repeatMode = RepeatMode.Reverse
             ),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "breathe"
-    )
-    val colorShift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4500, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "color_shift"
-    )
+            label = "breathe"
+        )
+        phase = animPhase
+        breathe = animBreathe
+    } else {
+        phase = 0f
+        breathe = 1f
+    }
 
     val animatedLoad by animateFloatAsState(
         targetValue = loadRatio.coerceIn(0.15f, 1f),
@@ -155,11 +193,19 @@ fun FluidPulseEmblem(
 
     Canvas(
         modifier = modifier
-            .size(width = 112.dp, height = 74.dp)
+            .size(width = 110.dp, height = 70.dp)
             .graphicsLayer {
-                val s = if (isActive) breathe else 1f
-                scaleX = s
-                scaleY = s
+                scaleX = breathe
+                scaleY = breathe
+            }
+            .let { base ->
+                if (onTap != null) {
+                    base.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onTap
+                    )
+                } else base
             }
     ) {
         val w = size.width
@@ -167,69 +213,56 @@ fun FluidPulseEmblem(
         val centerY = h * 0.62f
         val peakHeight = h * (0.34f + 0.16f * animatedLoad)
 
-        // Ambient soft halo behind the organic arch
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    PulseColors.CyanPrimary.copy(alpha = if (isBurstRunning) 0.30f else 0.18f),
-                    PulseColors.TealAccent.copy(alpha = 0.08f),
+                    primary.copy(alpha = if (isBurstRunning) 0.28f else 0.16f),
+                    secondary.copy(alpha = 0.06f),
                     Color.Transparent
                 ),
                 center = Offset(w * 0.5f, h * 0.45f),
-                radius = w * 0.55f
+                radius = w * 0.52f
             ),
-            radius = w * 0.55f,
+            radius = w * 0.52f,
             center = Offset(w * 0.5f, h * 0.45f)
         )
 
-        // Flowing iridescent Gaussian-arch pulse curve inspired by modern fluid AI emblems
         val archPath = Path()
-        val steps = 48
+        val steps = 32
         for (i in 0..steps) {
             val t = i.toFloat() / steps.toFloat()
             val x = t * w
             val centered = (t - 0.5f) * 2.8f
-            val bell = kotlin.math.exp((-centered * centered).toDouble()).toFloat()
-            val ripple = if (isActive) {
-                sin(t * 9f + phase) * 3.5.dp.toPx() * animatedLoad
+            val bell = exp((-centered * centered).toDouble()).toFloat()
+            val ripple = if (shouldAnimate) {
+                sin(t * 9f + phase) * 3.dp.toPx() * animatedLoad
             } else 0f
             val y = centerY - (bell * peakHeight) + ripple
             if (i == 0) archPath.moveTo(x, y) else archPath.lineTo(x, y)
         }
 
-        val shiftX = w * (0.2f + 0.6f * colorShift)
         val gradientBrush = Brush.linearGradient(
             colors = listOf(
-                Color(0xFF0EA5E9).copy(alpha = 0.35f),
-                PulseColors.CyanPrimary,
-                PulseColors.TealAccent,
+                primary.copy(alpha = 0.4f),
+                primary,
+                secondary,
                 Color(0xFFFBBF24),
-                Color(0xFF38BDF8).copy(alpha = 0.4f)
+                primary.copy(alpha = 0.45f)
             ),
-            start = Offset(shiftX - w * 0.6f, 0f),
-            end = Offset(shiftX + w * 0.6f, h)
+            start = Offset(0f, 0f),
+            end = Offset(w, h)
         )
 
-        // Soft outer glow stroke
         drawPath(
             path = archPath,
             brush = gradientBrush,
-            style = Stroke(
-                width = 14.dp.toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            ),
-            alpha = 0.22f
+            style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            alpha = 0.20f
         )
-        // Main crisp fluid ribbon
         drawPath(
             path = archPath,
             brush = gradientBrush,
-            style = Stroke(
-                width = 6.5.dp.toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
+            style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 }
@@ -245,52 +278,56 @@ fun TelemetrySectionCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val appearance = LocalAppearance.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && onClick != null && appearance.motionSpeed != MotionSpeed.REDUCED) 0.975f else 1f,
-        animationSpec = FluidMotion.bouncySpring(),
-        label = "card_press"
-    )
-
     val shapeRadius = appearance.cornerStyle.radiusDp.dp
     val surfaceAlpha = when (appearance.designStyle) {
         AppDesignStyle.LIQUID_GLASS -> (1f - (appearance.translucencyPercent / 100f) * 0.42f).coerceIn(0.55f, 1f)
         AppDesignStyle.NOTHING_STYLE -> (1f - (appearance.translucencyPercent / 100f) * 0.25f).coerceIn(0.75f, 1f)
         AppDesignStyle.MATERIAL_3 -> (1f - (appearance.translucencyPercent / 100f) * 0.15f).coerceIn(0.85f, 1f)
     }
-    val borderStroke = when (appearance.designStyle) {
-        AppDesignStyle.LIQUID_GLASS -> BorderStroke(
-            width = 1.dp,
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.26f),
-                    Color.White.copy(alpha = 0.05f),
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val outlineColor = MaterialTheme.colorScheme.outline
+    val borderStroke = remember(appearance.designStyle, primaryColor, outlineColor) {
+        when (appearance.designStyle) {
+            AppDesignStyle.LIQUID_GLASS -> BorderStroke(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.05f),
+                        primaryColor.copy(alpha = 0.18f)
+                    )
                 )
             )
-        )
-        AppDesignStyle.NOTHING_STYLE -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.85f))
-        AppDesignStyle.MATERIAL_3 -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+            AppDesignStyle.NOTHING_STYLE -> BorderStroke(1.dp, outlineColor.copy(alpha = 0.85f))
+            AppDesignStyle.MATERIAL_3 -> BorderStroke(1.dp, outlineColor.copy(alpha = 0.45f))
+        }
     }
 
-    Surface(
-        modifier = modifier
+    val cardModifier = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = if (isPressed && appearance.motionSpeed != MotionSpeed.REDUCED) 0.98f else 1f,
+            animationSpec = FluidMotion.bouncySpring(),
+            label = "card_press"
+        )
+        modifier
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .animateContentSize(animationSpec = FluidMotion.smoothSpring())
-            .let { base ->
-                if (onClick != null) {
-                    base.clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick
-                    )
-                } else base
-            },
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+    } else {
+        modifier.fillMaxWidth()
+    }
+
+    Surface(
+        modifier = cardModifier,
         shape = RoundedCornerShape(shapeRadius),
         color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
         border = borderStroke
@@ -340,20 +377,15 @@ fun StatusBadge(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val animatedColor by animateColorAsState(
-        targetValue = color,
-        animationSpec = tween(durationMillis = 300),
-        label = "badge_color"
-    )
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(999.dp),
-        color = animatedColor.copy(alpha = 0.14f)
+        color = color.copy(alpha = 0.14f)
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = animatedColor,
+            color = color,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -375,7 +407,7 @@ fun HealthStatusBanner(
     }
     val color by animateColorAsState(
         targetValue = targetColor,
-        animationSpec = tween(400),
+        animationSpec = tween(300),
         label = "health_color"
     )
     val label = when (severity) {
@@ -385,20 +417,11 @@ fun HealthStatusBanner(
         HealthSeverity.CRITICAL -> "CRITICAL"
     }
 
-    val pulse = rememberInfiniteTransition(label = "health_dot")
-    val dotScale by pulse.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "dot_scale"
-    )
+    val radius = LocalAppearance.current.cornerStyle.radiusDp.dp
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(radius),
         color = color.copy(alpha = 0.10f),
         border = BorderStroke(1.dp, color.copy(alpha = 0.28f))
     ) {
@@ -413,13 +436,9 @@ fun HealthStatusBanner(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(12.dp)
-                        .graphicsLayer {
-                            scaleX = dotScale
-                            scaleY = dotScale
-                        }
+                        .size(14.dp)
                         .clip(CircleShape)
-                        .background(color.copy(alpha = 0.28f))
+                        .background(color.copy(alpha = 0.26f))
                 )
                 Box(
                     modifier = Modifier
@@ -455,13 +474,8 @@ fun UsageProgressBar(
 ) {
     val animatedRatio by animateFloatAsState(
         targetValue = ratio.coerceIn(0f, 1f),
-        animationSpec = FluidMotion.gentleSpring(),
+        animationSpec = tween(durationMillis = 250),
         label = "usage_bar"
-    )
-    val animatedColor by animateColorAsState(
-        targetValue = color,
-        animationSpec = tween(350),
-        label = "usage_bar_color"
     )
     Box(
         modifier = modifier
@@ -477,10 +491,7 @@ fun UsageProgressBar(
                 .clip(RoundedCornerShape(999.dp))
                 .background(
                     Brush.horizontalGradient(
-                        colors = listOf(
-                            animatedColor.copy(alpha = 0.78f),
-                            animatedColor
-                        )
+                        colors = listOf(color.copy(alpha = 0.78f), color)
                     )
                 )
         )
@@ -496,23 +507,12 @@ fun SparklineChart(
     maxValue: Float? = null
 ) {
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f)
-    val cleanValues = values.filter { it.isFinite() }
-
-    val tipPulse = rememberInfiniteTransition(label = "tip_pulse")
-    val haloScale by tipPulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 2.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "halo_scale"
-    )
+    val cleanValues = remember(values) { values.filter { it.isFinite() } }
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(52.dp)
     ) {
         val w = size.width
         val h = size.height
@@ -528,7 +528,7 @@ fun SparklineChart(
             if (cleanValues.size == 1) {
                 drawCircle(
                     color = lineColor.copy(alpha = 0.25f),
-                    radius = (3.5.dp * haloScale).toPx(),
+                    radius = 6.dp.toPx(),
                     center = Offset(w, h * 0.5f)
                 )
                 drawCircle(
@@ -577,7 +577,7 @@ fun SparklineChart(
             path = fillPath,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    lineColor.copy(alpha = 0.28f),
+                    lineColor.copy(alpha = 0.25f),
                     lineColor.copy(alpha = 0.01f)
                 )
             )
@@ -585,22 +585,18 @@ fun SparklineChart(
         drawPath(
             path = linePath,
             color = lineColor,
-            style = Stroke(
-                width = 2.2.dp.toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
 
         val lastPt = points.last()
         drawCircle(
-            color = lineColor.copy(alpha = 0.22f),
-            radius = (3.5.dp * haloScale).toPx(),
+            color = lineColor.copy(alpha = 0.24f),
+            radius = 6.dp.toPx(),
             center = lastPt
         )
         drawCircle(
             color = lineColor,
-            radius = 3.5.dp.toPx(),
+            radius = 3.2.dp.toPx(),
             center = lastPt
         )
     }
@@ -669,7 +665,7 @@ fun SparklineMetricCard(
     val animatedNum = animatedNumericPercent?.let {
         val v by animateFloatAsState(
             targetValue = it.coerceIn(0f, 100f),
-            animationSpec = FluidMotion.gentleSpring(),
+            animationSpec = tween(220),
             label = "metric_num"
         )
         "${v.roundToInt()}%"
@@ -680,15 +676,18 @@ fun SparklineMetricCard(
         AppDesignStyle.NOTHING_STYLE -> (1f - (appearance.translucencyPercent / 100f) * 0.25f).coerceIn(0.75f, 1f)
         AppDesignStyle.MATERIAL_3 -> (1f - (appearance.translucencyPercent / 100f) * 0.15f).coerceIn(0.85f, 1f)
     }
-    val borderStroke = if (appearance.designStyle == AppDesignStyle.LIQUID_GLASS) {
-        BorderStroke(
-            1.dp,
-            Brush.linearGradient(
-                colors = listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f))
+    val outlineColor = MaterialTheme.colorScheme.outline
+    val borderStroke = remember(appearance.designStyle, outlineColor) {
+        if (appearance.designStyle == AppDesignStyle.LIQUID_GLASS) {
+            BorderStroke(
+                1.dp,
+                Brush.linearGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f))
+                )
             )
-        )
-    } else {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+        } else {
+            BorderStroke(1.dp, outlineColor.copy(alpha = 0.65f))
+        }
     }
 
     Surface(
@@ -736,6 +735,323 @@ fun SparklineMetricCard(
 }
 
 @Composable
+fun ColorCirclePicker(
+    selectedColor: Color,
+    onColorSelected: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val initialHsv = remember(selectedColor) {
+        val arr = FloatArray(3)
+        android.graphics.Color.colorToHSV(selectedColor.toArgb(), arr)
+        Triple(arr[0], arr[1], arr[2])
+    }
+    var hue by remember { mutableFloatStateOf(initialHsv.first) }
+    var sat by remember { mutableFloatStateOf(initialHsv.second) }
+    var value by remember { mutableFloatStateOf(initialHsv.third.coerceAtLeast(0.35f)) }
+
+    // Sync external preset taps into the wheel
+    LaunchedEffect(selectedColor) {
+        val arr = FloatArray(3)
+        android.graphics.Color.colorToHSV(selectedColor.toArgb(), arr)
+        hue = arr[0]
+        sat = arr[1]
+        value = arr[2].coerceAtLeast(0.25f)
+    }
+
+    var wheelSize by remember { mutableStateOf(IntSize.Zero) }
+
+    fun emitColor(h: Float, s: Float, v: Float) {
+        val argbInt = android.graphics.Color.HSVToColor(floatArrayOf(h, s, v))
+        onColorSelected(argbInt.toLong() and 0xFFFFFFFFL)
+    }
+
+    fun updateFromOffset(offset: Offset) {
+        if (wheelSize.width <= 0 || wheelSize.height <= 0) return
+        val cx = wheelSize.width / 2f
+        val cy = wheelSize.height / 2f
+        val radius = minOf(cx, cy).coerceAtLeast(1f)
+        val dx = offset.x - cx
+        val dy = offset.y - cy
+        val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtMost(radius)
+        val angleRad = atan2(dy.toDouble(), dx.toDouble())
+        var angleDeg = Math.toDegrees(angleRad).toFloat()
+        if (angleDeg < 0f) angleDeg += 360f
+        hue = angleDeg
+        sat = (dist / radius).coerceIn(0f, 1f)
+        emitColor(hue, sat, value)
+    }
+
+    val previewColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
+    val hexText = String.format("#%06X", 0xFFFFFF and previewColor.toArgb())
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(210.dp)
+                .onSizeChanged { wheelSize = it }
+                .pointerInput(Unit) {
+                    detectTapGestures { pos -> updateFromOffset(pos) }
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        updateFromOffset(change.position)
+                    }
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val r = size.minDimension / 2f
+                val center = Offset(size.width / 2f, size.height / 2f)
+
+                val hueColors = listOf(
+                    Color(android.graphics.Color.HSVToColor(floatArrayOf(0f, 1f, value))),
+                    Color(android.graphics.Color.HSVToColor(floatArrayOf(60f, 1f, value))),
+                    Color(android.graphics.Color.HSVToColor(floatArrayOf(120f, 1f, value))),
+                    Color(android.graphics.Color.HSVToColor(floatArrayOf(180f, 1f, value))),
+                    Color(android.graphics.Color.HSVToColor(floatArrayOf(240f, 1f, value))),
+                    Color(android.graphics.Color.HSVToColor(floatArrayOf(300f, 1f, value))),
+                    Color(android.graphics.Color.HSVToColor(floatArrayOf(360f, 1f, value)))
+                )
+
+                // Hue sweep gradient circle
+                drawCircle(
+                    brush = Brush.sweepGradient(colors = hueColors, center = center),
+                    radius = r,
+                    center = center
+                )
+
+                // Center saturation blend (white scaled by current value -> transparent)
+                val centerShade = Color(
+                    red = value,
+                    green = value,
+                    blue = value,
+                    alpha = 1f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(centerShade, Color.Transparent),
+                        center = center,
+                        radius = r
+                    ),
+                    radius = r,
+                    center = center
+                )
+
+                // Crisp rim border
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.18f),
+                    radius = r,
+                    center = center,
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+
+                // Selector reticle
+                val rad = Math.toRadians(hue.toDouble())
+                val selectorX = center.x + (r * sat * cos(rad)).toFloat()
+                val selectorY = center.y + (r * sat * sin(rad)).toFloat()
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    radius = 11.dp.toPx(),
+                    center = Offset(selectorX, selectorY),
+                    style = Stroke(width = 3.dp.toPx())
+                )
+                drawCircle(
+                    color = previewColor,
+                    radius = 8.5.dp.toPx(),
+                    center = Offset(selectorX, selectorY)
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 9.dp.toPx(),
+                    center = Offset(selectorX, selectorY),
+                    style = Stroke(width = 2.dp.toPx())
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = previewColor,
+                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f)),
+                modifier = Modifier.size(34.dp)
+            ) {}
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Shade & Brightness",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Text(
+                        text = "$hexText • ${(value * 100f).roundToInt()}%",
+                        style = TabularNumberStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        color = previewColor
+                    )
+                }
+                Slider(
+                    value = value,
+                    onValueChange = { v ->
+                        value = v.coerceIn(0.22f, 1f)
+                        emitColor(hue, sat, value)
+                    },
+                    valueRange = 0.22f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = previewColor,
+                        activeTrackColor = previewColor
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TungstenElementLabDialog(
+    onDismiss: () -> Unit,
+    onApplyFilamentGlow: () -> Unit
+) {
+    var factIndex by remember { mutableIntStateOf(0) }
+    val fact = TungstenFacts.all[factIndex % TungstenFacts.all.size]
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(26.dp),
+        icon = {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFFFFB454).copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, Color(0xFFFFB454).copy(alpha = 0.55f)),
+                modifier = Modifier.size(64.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "74",
+                        style = TabularNumberStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                        color = Color(0xFFFFB454)
+                    )
+                    Text(
+                        text = "W",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = Color.White
+                    )
+                    Text(
+                        text = "183.84",
+                        style = TabularNumberStyle.copy(fontSize = 9.sp),
+                        color = Color(0xFFFDE68A)
+                    )
+                }
+            }
+        },
+        title = {
+            Text(
+                text = "Wolfram Secret Lab",
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Science,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFFB454),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = fact.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontSize = 14.sp
+                                )
+                            }
+                            StatusBadge(text = fact.metricBadge, color = Color(0xFFFFB454))
+                        }
+                        Text(
+                            text = fact.detail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { factIndex = (factIndex + 1) % TungstenFacts.all.size },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Next Fact (${factIndex + 1}/${TungstenFacts.all.size})")
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        onApplyFilamentGlow()
+                        onDismiss()
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFFB454).copy(alpha = 0.22f),
+                        contentColor = Color(0xFFFFB454)
+                    )
+                ) {
+                    Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Ignite 3,422°C Filament Theme")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}
+
+@Composable
 fun FloatingPillBottomBar(
     tabs: List<MonitorTab>,
     selectedTab: MonitorTab,
@@ -746,16 +1062,16 @@ fun FloatingPillBottomBar(
     val appearance = LocalAppearance.current
     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
     val dockAlpha = when (appearance.designStyle) {
-        AppDesignStyle.LIQUID_GLASS -> (1f - (appearance.translucencyPercent / 100f) * 0.35f).coerceIn(0.62f, 0.98f)
-        AppDesignStyle.NOTHING_STYLE -> 0.95f
-        AppDesignStyle.MATERIAL_3 -> 0.97f
+        AppDesignStyle.LIQUID_GLASS -> (1f - (appearance.translucencyPercent / 100f) * 0.35f).coerceIn(0.65f, 0.98f)
+        AppDesignStyle.NOTHING_STYLE -> 0.96f
+        AppDesignStyle.MATERIAL_3 -> 0.98f
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -783,7 +1099,11 @@ fun FloatingPillBottomBar(
                 val pillWidth = maxWidth / tabs.size.coerceAtLeast(1)
                 val indicatorOffset by animateDpAsState(
                     targetValue = pillWidth * selectedIndex,
-                    animationSpec = FluidMotion.bouncySpring(),
+                    animationSpec = if (appearance.motionSpeed == MotionSpeed.REDUCED) {
+                        tween(0)
+                    } else {
+                        FluidMotion.bouncySpring()
+                    },
                     label = "pill_slide"
                 )
 
@@ -793,26 +1113,17 @@ fun FloatingPillBottomBar(
                         .width(pillWidth)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f))
                 )
 
                 Row(modifier = Modifier.fillMaxSize()) {
                     tabs.forEach { tab ->
                         val isSelected = tab == selectedTab
-                        val contentColor by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = tween(220),
-                            label = "tab_tint"
-                        )
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected && appearance.motionSpeed != MotionSpeed.REDUCED) 1.08f else 0.96f,
-                            animationSpec = FluidMotion.bouncySpring(),
-                            label = "tab_scale"
-                        )
+                        val contentColor = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
 
                         Column(
                             modifier = Modifier
@@ -830,12 +1141,7 @@ fun FloatingPillBottomBar(
                                 imageVector = tabIcon(tab),
                                 contentDescription = tab.title,
                                 tint = contentColor,
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
+                                modifier = Modifier.size(20.dp)
                             )
                             Text(
                                 text = tab.title,

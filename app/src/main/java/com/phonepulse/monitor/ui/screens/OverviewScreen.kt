@@ -72,11 +72,13 @@ fun OverviewScreen(
     onRefreshNow: () -> Unit,
     onRunCpuPulse: () -> Unit,
     onExportReport: () -> Unit,
+    onEmblemSecretTap: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val snap = uiState.snapshot
     val cpuPercent = snap.cpu.systemCpuUsagePercent ?: snap.cpu.appCpuUsagePercent
-    val timeText = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(snap.timestampMillis))
+    val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+    val timeText = timeFormatter.format(Date(snap.timestampMillis))
     var showSamplingSheet by remember { mutableStateOf(false) }
 
     val deviceTitle = "${snap.software.deviceBrand} ${snap.software.model}".trim()
@@ -85,7 +87,7 @@ fun OverviewScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(uiState.appearance.tileSize.spacingDp.dp)
     ) {
         item {
             FluidEntrance(index = 0) {
@@ -99,7 +101,8 @@ fun OverviewScreen(
                     FluidPulseEmblem(
                         loadRatio = (cpuPercent / 100f).coerceIn(0.15f, 1f),
                         isActive = uiState.samplingInterval != SamplingInterval.PAUSED,
-                        isBurstRunning = uiState.isCpuPulseRunning
+                        isBurstRunning = uiState.isCpuPulseRunning,
+                        onTap = onEmblemSecretTap
                     )
                     Text(
                         text = deviceTitle,

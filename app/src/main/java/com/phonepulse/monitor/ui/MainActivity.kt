@@ -9,15 +9,18 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Devices
@@ -32,6 +35,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -45,13 +52,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.phonepulse.monitor.ui.components.FloatingPillBottomBar
 import com.phonepulse.monitor.ui.components.StatusBadge
+import com.phonepulse.monitor.ui.components.TungstenElementLabDialog
 import com.phonepulse.monitor.ui.screens.DeviceHubScreen
 import com.phonepulse.monitor.ui.screens.FirewallScreen
 import com.phonepulse.monitor.ui.screens.OverviewScreen
 import com.phonepulse.monitor.ui.screens.SettingsScreen
 import com.phonepulse.monitor.ui.screens.SpeedTestScreen
+import com.phonepulse.monitor.ui.theme.AppAccentColor
 import com.phonepulse.monitor.ui.theme.AppDesignStyle
 import com.phonepulse.monitor.ui.theme.FluidMotion
+import com.phonepulse.monitor.ui.theme.MotionSpeed
 import com.phonepulse.monitor.ui.theme.PhonePulseTheme
 import com.phonepulse.monitor.ui.theme.PulseColors
 
@@ -98,6 +108,17 @@ fun TungstenApp(
     val context = LocalContext.current
     val appearance = uiState.appearance
 
+    var secretTapCount by remember { mutableIntStateOf(0) }
+    var showWolframLab by remember { mutableStateOf(false) }
+
+    fun handleSecretTap() {
+        secretTapCount++
+        if (secretTapCount >= 5) {
+            secretTapCount = 0
+            showWolframLab = true
+        }
+    }
+
     fun shareTelemetryReport() {
         val json = viewModel.exportSnapshotJson()
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -117,10 +138,26 @@ fun TungstenApp(
             topBar = {
                 TopAppBar(
                     title = {
-                        Text(
-                            text = if (appearance.designStyle == AppDesignStyle.NOTHING_STYLE) "TUNGSTEN" else "Tungsten",
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = ::handleSecretTap
+                            )
+                        ) {
+                            Text(
+                                text = if (appearance.designStyle == AppDesignStyle.NOTHING_STYLE) "TUNGSTEN" else "Tungsten",
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (secretTapCount in 2..4) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                StatusBadge(
+                                    text = "${5 - secretTapCount} to 74W",
+                                    color = Color(0xFFFFB454)
+                                )
+                            }
+                        }
                     },
                     actions = {
                         if (uiState.firewallLiveStatus.isRunning) {
@@ -155,11 +192,10 @@ fun TungstenApp(
                     .fillMaxSize()
                     .padding(top = innerPadding.calculateTopPadding())
             ) {
-                // Soft ambient backdrop glow in Liquid Glass mode so translucency reveals rich depth
                 if (appearance.designStyle == AppDesignStyle.LIQUID_GLASS && appearance.translucencyPercent > 15) {
                     val primaryGlow = MaterialTheme.colorScheme.primary
                     val secondaryGlow = MaterialTheme.colorScheme.secondary
-                    val strength = (appearance.translucencyPercent / 100f) * 0.18f
+                    val strength = (appearance.translucencyPercent / 100f) * 0.16f
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawCircle(
                             brush = Brush.radialGradient(
@@ -185,16 +221,18 @@ fun TungstenApp(
                 AnimatedContent(
                     targetState = uiState.selectedTab,
                     transitionSpec = {
-                        val forward = targetState.ordinal >= initialState.ordinal
-                        val slideIn = slideInHorizontally(
-                            animationSpec = FluidMotion.smoothSpring()
-                        ) { width -> if (forward) width / 5 else -width / 5 }
-                        val slideOut = slideOutHorizontally(
-                            animationSpec = FluidMotion.smoothSpring()
-                        ) { width -> if (forward) -width / 5 else width / 5 }
-
-                        (slideIn + fadeIn() + scaleIn(initialScale = 0.97f)) togetherWith
-                            (slideOut + fadeOut() + scaleOut(targetScale = 0.97f))
+                        if (appearance.motionSpeed == MotionSpeed.REDUCED) {
+                            fadeIn() togetherWith fadeOut()
+                        } else {
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            val slideIn = slideInHorizontally(
+                                animationSpec = FluidMotion.smoothSpring()
+                            ) { width -> if (forward) width / 6 else -width / 6 }
+                            val slideOut = slideOutHorizontally(
+                                animationSpec = FluidMotion.smoothSpring()
+                            ) { width -> if (forward) -width / 6 else width / 6 }
+                            (slideIn + fadeIn()) togetherWith (slideOut + fadeOut())
+                        }
                     },
                     label = "tab_transition",
                     modifier = Modifier.fillMaxSize()
@@ -205,7 +243,8 @@ fun TungstenApp(
                             onSelectInterval = viewModel::setSamplingInterval,
                             onRefreshNow = viewModel::refreshNow,
                             onRunCpuPulse = viewModel::runCpuPulseProbe,
-                            onExportReport = ::shareTelemetryReport
+                            onExportReport = ::shareTelemetryReport,
+                            onEmblemSecretTap = ::handleSecretTap
                         )
                         MonitorTab.DEVICE -> DeviceHubScreen(
                             uiState = uiState,
@@ -242,7 +281,8 @@ fun TungstenApp(
                             onSelectSamplingInterval = viewModel::setSamplingInterval,
                             onJumpToTab = viewModel::selectTab,
                             onRunCpuPulse = viewModel::runCpuPulseProbe,
-                            onExportReport = ::shareTelemetryReport
+                            onExportReport = ::shareTelemetryReport,
+                            onOpenTungstenLab = { showWolframLab = true }
                         )
                     }
                 }
@@ -255,6 +295,21 @@ fun TungstenApp(
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
+        }
+
+        if (showWolframLab) {
+            TungstenElementLabDialog(
+                onDismiss = { showWolframLab = false },
+                onApplyFilamentGlow = {
+                    viewModel.updateAppearance {
+                        it.copy(
+                            accentColor = AppAccentColor.TUNGSTEN_GLOW,
+                            customAccentArgb = null,
+                            useDynamicColor = false
+                        )
+                    }
+                }
+            )
         }
     }
 }

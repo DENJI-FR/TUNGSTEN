@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.Icon
@@ -17,9 +18,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.phonepulse.monitor.data.model.TungstenFacts
 import com.phonepulse.monitor.ui.TelemetryUiState
 import com.phonepulse.monitor.ui.components.SpecRow
 import com.phonepulse.monitor.ui.components.TelemetrySectionCard
@@ -37,15 +41,18 @@ fun SensorsScreen(
     val snap = uiState.snapshot
     val live = snap.liveSensors
     val query = uiState.sensorSearchQuery.trim()
-    val filteredSensors = if (query.isEmpty()) {
-        snap.sensors
-    } else {
-        snap.sensors.filter {
-            it.name.contains(query, ignoreCase = true) ||
-                it.vendor.contains(query, ignoreCase = true) ||
-                it.typeName.contains(query, ignoreCase = true)
+    val filteredSensors = remember(snap.sensors, query) {
+        if (query.isEmpty()) {
+            snap.sensors
+        } else {
+            snap.sensors.filter {
+                it.name.contains(query, ignoreCase = true) ||
+                    it.vendor.contains(query, ignoreCase = true) ||
+                    it.typeName.contains(query, ignoreCase = true)
+            }
         }
     }
+    val showEasterEgg = remember(query) { TungstenFacts.matchesEasterEggQuery(query) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -107,10 +114,28 @@ fun SensorsScreen(
                 leadingIcon = {
                     Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
                 },
-                label = { Text("Search ${snap.sensors.size} hardware sensors") },
+                label = { Text("Search ${snap.sensors.size} sensors (try '74' or 'wolfram')") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        if (showEasterEgg) {
+            item {
+                val fact = remember(query) { TungstenFacts.all[(query.length) % TungstenFacts.all.size] }
+                TelemetrySectionCard(
+                    title = "Secret Element 74 • ${fact.title}",
+                    icon = Icons.Rounded.Science,
+                    badgeText = fact.metricBadge,
+                    badgeColor = Color(0xFFFFB454)
+                ) {
+                    Text(
+                        text = fact.detail,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
         }
 
         itemsIndexed(

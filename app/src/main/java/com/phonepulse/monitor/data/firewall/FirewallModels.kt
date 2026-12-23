@@ -6,15 +6,15 @@ enum class FirewallMode(
 ) {
     PER_APP_BLOCKLIST(
         title = "Per-App Blocklist",
-        subtitle = "Drop all IPv4/IPv6 traffic only for blocked apps; allowed apps run normally"
+        subtitle = "Drop all IPv4/IPv6 traffic only for selected apps; allowed apps run at full native speed"
     ),
     PER_APP_ALLOWLIST(
         title = "Per-App Allowlist",
-        subtitle = "Block all internet apps except the ones you explicitly allow"
+        subtitle = "Block every internet app except the ones you explicitly trust"
     ),
     DNS_SHIELD(
-        title = "NetShield DNS Filter",
-        subtitle = "Intercept IPv4 & IPv6 DNS queries for ads/trackers via regional encrypted/filtered resolvers without breaking 5G+"
+        title = "NetShield Encrypted DNS",
+        subtitle = "Filter ads & trackers via Encrypted DoH (with IPv4/IPv6 failover) without breaking 5G+"
     ),
     STRICT_LOCKDOWN(
         title = "Kill-Switch Lockdown",
@@ -26,16 +26,74 @@ enum class DnsProviderPreset(
     val label: String,
     val region: String,
     val ip: String,
+    val ipv6: String?,
+    val dohUrl: String?,
     val description: String
 ) {
-    ADGUARD_DNS("AdGuard DNS", "Cyprus / Global", "94.140.14.14", "Blocks ads, trackers & analytics"),
-    QUAD9_CH("Quad9", "Zurich, Switzerland", "9.9.9.9", "Swiss privacy + threat-intelligence blocking"),
-    MULLVAD_SE("Mullvad Adblock", "Gothenburg, Sweden", "194.242.2.3", "Swedish no-logs ad & tracker blocking DNS"),
-    DNSSB_DE("DNS.SB", "Frankfurt, Germany", "185.222.222.222", "German privacy-first public DNS"),
-    CLOUDFLARE_MALWARE("Cloudflare Security", "Global Anycast", "1.1.1.2", "Blocks malware & phishing"),
-    CLOUDFLARE_FAST("Cloudflare 1.1.1.1", "Global Anycast", "1.1.1.1", "Fast privacy-focused DNS"),
-    GOOGLE("Google Public DNS", "United States / Global", "8.8.8.8", "Standard public resolver"),
-    CUSTOM("Custom DNS IP", "Custom", "", "Enter any IPv4 DNS server address")
+    ADGUARD_DNS(
+        label = "AdGuard DNS",
+        region = "Cyprus / Global",
+        ip = "94.140.14.14",
+        ipv6 = "2a10:50c0::ad1:ff",
+        dohUrl = "https://94.140.14.14/dns-query",
+        description = "Blocks ads, trackers & analytics over DoH + UDP"
+    ),
+    CLOUDFLARE_MALWARE(
+        label = "Cloudflare Security",
+        region = "Global Anycast",
+        ip = "1.1.1.2",
+        ipv6 = "2606:4700:4700::1112",
+        dohUrl = "https://1.1.1.2/dns-query",
+        description = "Blocks malware & phishing over encrypted DoH"
+    ),
+    CLOUDFLARE_FAST(
+        label = "Cloudflare 1.1.1.1",
+        region = "Global Anycast",
+        ip = "1.1.1.1",
+        ipv6 = "2606:4700:4700::1111",
+        dohUrl = "https://1.1.1.1/dns-query",
+        description = "Ultra-fast encrypted DoH resolver"
+    ),
+    DNSSB_DE(
+        label = "DNS.SB",
+        region = "Frankfurt, Germany",
+        ip = "185.222.222.222",
+        ipv6 = "2a09::",
+        dohUrl = "https://185.222.222.222/dns-query",
+        description = "German privacy-first resolver (DoH + IPv6)"
+    ),
+    QUAD9_CH(
+        label = "Quad9",
+        region = "Zurich, Switzerland",
+        ip = "9.9.9.9",
+        ipv6 = "2620:fe::fe",
+        dohUrl = null, // Quad9 requires HTTP/2; UDP/53 + IPv6 UDP/53 work reliably
+        description = "Swiss privacy & threat-intelligence DNS"
+    ),
+    MULLVAD_SE(
+        label = "Mullvad Adblock",
+        region = "Gothenburg, Sweden",
+        ip = "194.242.2.3",
+        ipv6 = "2a07:e340::3",
+        dohUrl = "https://adblock.dns.mullvad.net/dns-query",
+        description = "Swedish no-logs adblocker (uses DoH; fails over if ISP blocks)"
+    ),
+    GOOGLE(
+        label = "Google Public DNS",
+        region = "United States / Global",
+        ip = "8.8.8.8",
+        ipv6 = "2001:4860:4860::8888",
+        dohUrl = "https://8.8.8.8/dns-query",
+        description = "Standard encrypted DoH + UDP resolver"
+    ),
+    CUSTOM(
+        label = "Custom DNS IP",
+        region = "Custom",
+        ip = "",
+        ipv6 = null,
+        dohUrl = null,
+        description = "Enter any custom IPv4 DNS server address"
+    )
 }
 
 data class FirewallConfig(
@@ -45,6 +103,8 @@ data class FirewallConfig(
     val bypassPackages: Set<String> = emptySet(),
     val dnsPreset: DnsProviderPreset = DnsProviderPreset.ADGUARD_DNS,
     val customDnsIp: String = "1.1.1.1",
+    val useEncryptedDoh: Boolean = true,
+    val autoFailoverDns: Boolean = true,
     val blockAdsAndTrackers: Boolean = true,
     val blockTelemetryDomains: Boolean = true,
     val blockDohBypass: Boolean = true,
@@ -92,11 +152,13 @@ data class FirewallLiveStatus(
     val isRunning: Boolean = false,
     val activeMode: FirewallMode = FirewallMode.DNS_SHIELD,
     val activeFilterSummary: String = "Inactive",
+    val activeTransportLabel: String = "Idle",
     val blockedPacketCount: Long = 0L,
     val blockedBytes: Long = 0L,
     val ipv6PacketsDropped: Long = 0L,
     val dnsQueriesTotal: Long = 0L,
     val dnsQueriesBlocked: Long = 0L,
+    val dnsCacheHits: Long = 0L,
     val startedAtMillis: Long? = null,
     val recentLogs: List<FirewallLogEntry> = emptyList(),
     val lastError: String? = null

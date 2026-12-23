@@ -4,7 +4,6 @@ import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,8 +26,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
@@ -45,6 +44,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.phonepulse.monitor.data.model.SamplingInterval
 import com.phonepulse.monitor.ui.MonitorTab
 import com.phonepulse.monitor.ui.TelemetryUiState
+import com.phonepulse.monitor.ui.components.ColorCirclePicker
 import com.phonepulse.monitor.ui.components.FluidEntrance
 import com.phonepulse.monitor.ui.components.SpecRow
 import com.phonepulse.monitor.ui.components.TelemetrySectionCard
@@ -80,11 +81,13 @@ fun SettingsScreen(
     onJumpToTab: (MonitorTab) -> Unit,
     onRunCpuPulse: () -> Unit,
     onExportReport: () -> Unit,
+    onOpenTungstenLab: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val cfg = uiState.appearance
     var qsFeedback by remember { mutableStateOf<String?>(null) }
+    var buildTapCount by remember { mutableIntStateOf(0) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -108,12 +111,10 @@ fun SettingsScreen(
                                 onClick = {
                                     onUpdateAppearance {
                                         val autoMono = style == AppDesignStyle.NOTHING_STYLE
-                                        val autoCorner = if (style == AppDesignStyle.NOTHING_STYLE) {
-                                            CornerStyle.SHARP
-                                        } else if (style == AppDesignStyle.LIQUID_GLASS) {
-                                            CornerStyle.PILL
-                                        } else {
-                                            CornerStyle.BALANCED
+                                        val autoCorner = when (style) {
+                                            AppDesignStyle.NOTHING_STYLE -> CornerStyle.SHARP
+                                            AppDesignStyle.LIQUID_GLASS -> CornerStyle.PILL
+                                            AppDesignStyle.MATERIAL_3 -> CornerStyle.BALANCED
                                         }
                                         it.copy(
                                             designStyle = style,
@@ -141,7 +142,7 @@ fun SettingsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Material You Dynamic Color", style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    "Match wallpaper color palette (Android 12+)",
+                                    "Match wallpaper palette (Android 12+)",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -161,20 +162,43 @@ fun SettingsScreen(
         item {
             FluidEntrance(index = 1) {
                 TelemetrySectionCard(
-                    title = "Accent Color",
+                    title = "Color Circle & Any Shade",
                     icon = Icons.Rounded.Palette,
-                    badgeText = cfg.accentColor.label
+                    badgeText = cfg.resolvedAccentHex()
                 ) {
+                    Text(
+                        text = "Drag anywhere on the color wheel and adjust the shade slider to apply any custom hue across Tungsten.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    ColorCirclePicker(
+                        selectedColor = cfg.resolvedPrimaryColor(),
+                        onColorSelected = { argb ->
+                            onUpdateAppearance {
+                                it.copy(
+                                    customAccentArgb = argb,
+                                    useDynamicColor = false
+                                )
+                            }
+                        }
+                    )
+
+                    Text(
+                        text = "Quick Presets",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AppAccentColor.entries.forEach { swatch ->
-                            val selected = cfg.accentColor == swatch
+                            val selected = cfg.customAccentArgb == null && cfg.accentColor == swatch
                             val ringColor by animateColorAsState(
                                 targetValue = if (selected) Color.White else Color.Transparent,
-                                animationSpec = tween(220),
+                                animationSpec = tween(180),
                                 label = "swatch_ring"
                             )
                             Surface(
@@ -182,10 +206,16 @@ fun SettingsScreen(
                                 color = swatch.primaryColor,
                                 border = BorderStroke(2.5.dp, ringColor),
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .clickable {
-                                        onUpdateAppearance { it.copy(accentColor = swatch) }
+                                        onUpdateAppearance {
+                                            it.copy(
+                                                accentColor = swatch,
+                                                customAccentArgb = null,
+                                                useDynamicColor = false
+                                            )
+                                        }
                                     }
                             ) {
                                 if (selected) {
@@ -193,7 +223,9 @@ fun SettingsScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = swatch.label,
-                                            tint = if (swatch == AppAccentColor.TUNGSTEN_SILVER) Color.Black else Color.White,
+                                            tint = if (swatch == AppAccentColor.TUNGSTEN_SILVER || swatch == AppAccentColor.TUNGSTEN_GLOW) {
+                                                Color.Black
+                                            } else Color.White,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -347,7 +379,7 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                            Text("Firewall")
+                            Text("Shield")
                         }
                     }
 
@@ -384,8 +416,9 @@ fun SettingsScreen(
         item {
             FluidEntrance(index = 4) {
                 TelemetrySectionCard(
-                    title = "Nothing OS Quick Settings",
-                    icon = Icons.Rounded.PushPin
+                    title = "Nothing OS Quick Settings & Element 74",
+                    icon = Icons.Rounded.PushPin,
+                    badgeText = "74 • W"
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -418,7 +451,31 @@ fun SettingsScreen(
                         )
                     }
                     SpecRow("App Package", context.packageName)
-                    SpecRow("Build", "Tungsten v1.3.0", showDivider = false)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                buildTapCount++
+                                if (buildTapCount >= 3) {
+                                    buildTapCount = 0
+                                    onOpenTungstenLab()
+                                }
+                            }
+                    ) {
+                        SpecRow(
+                            "Build (tap 3× for Wolfram Lab)",
+                            "Tungsten v1.4.0 • 3,422 °C",
+                            showDivider = false
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenTungstenLab,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Science, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+                        Text("Open Periodic Element 74 Lab")
+                    }
                 }
             }
         }

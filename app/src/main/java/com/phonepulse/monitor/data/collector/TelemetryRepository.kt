@@ -30,19 +30,41 @@ class TelemetryRepository(context: Context) {
         runCatching { sensorCollector.getAllSensors() }.getOrDefault(emptyList())
     }
 
+    private var lastStorage: StorageStats? = null
+    private var lastDisplayGpu: DisplayGpuStats? = null
+    private var lastThermal: ThermalStats? = null
+    private var pollCount: Long = 0L
+
     @Synchronized
     fun captureSnapshot(
         previousHistory: TelemetryHistory,
         liveSensors: LiveSensorValues
     ): DeviceTelemetrySnapshot {
+        val tick = pollCount++
         val cpu = runCatching { cpuCollector.collect() }.getOrDefault(CpuStats())
         val memory = runCatching { memoryStorageCollector.collectMemory() }.getOrDefault(MemoryStats())
-        val storage = runCatching { memoryStorageCollector.collectStorage() }.getOrDefault(StorageStats())
         val battery = runCatching { batteryThermalCollector.collectBattery() }.getOrDefault(BatteryStats())
-        val thermal = runCatching { batteryThermalCollector.collectThermal() }.getOrDefault(ThermalStats())
         val network = runCatching { networkCollector.collect() }.getOrDefault(NetworkStats())
-        val displayGpu = runCatching { displayGpuCollector.collect() }.getOrDefault(DisplayGpuStats())
         val software = runCatching { softwareCollector.collect() }.getOrDefault(SoftwareStats())
+
+        // Throttle slower-changing / heavier sysfs & binder reads to reduce CPU & GC churn
+        val storage = if (lastStorage == null || tick % 6L == 0L) {
+            runCatching { memoryStorageCollector.collectStorage() }.getOrDefault(StorageStats()).also {
+                lastStorage = it
+            }
+        } else lastStorage!!
+
+        val thermal = if (lastThermal == null || tick % 3L == 0L) {
+            runCatching { batteryThermalCollector.collectThermal() }.getOrDefault(ThermalStats()).also {
+                lastThermal = it
+            }
+        } else lastThermal!!
+
+        val displayGpu = if (lastDisplayGpu == null || tick % 4L == 0L) {
+            runCatching { displayGpuCollector.collect() }.getOrDefault(DisplayGpuStats()).also {
+                lastDisplayGpu = it
+            }
+        } else lastDisplayGpu!!
 
         val cpuMetric = cpu.systemCpuUsagePercent ?: cpu.appCpuUsagePercent
         val updatedHistory = appendHistory(

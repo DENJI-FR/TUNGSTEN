@@ -3,6 +3,7 @@ package com.phonepulse.monitor
 import com.phonepulse.monitor.data.firewall.DnsProviderPreset
 import com.phonepulse.monitor.data.firewall.FirewallConfig
 import com.phonepulse.monitor.data.firewall.PacketCodec
+import com.phonepulse.monitor.data.model.TungstenFacts
 import com.phonepulse.monitor.data.speedtest.SpeedTestConfig
 import com.phonepulse.monitor.data.speedtest.SpeedTestEngine
 import com.phonepulse.monitor.data.speedtest.SpeedTestServerPreset
@@ -140,6 +141,64 @@ class SpeedTestAndFirewallTests {
         assertEquals(40 + 8 + blockedPayload.size, reply.size)
         assertEquals(6, (reply[0].toInt() ushr 4) and 0x0F)
         assertEquals(53, ((reply[40].toInt() and 0xFF) shl 8) or (reply[41].toInt() and 0xFF))
+    }
+
+    @Test
+    fun packetCodec_buildsTcpResetForIpv4AndIpv6Syn() {
+        // IPv4 TCP SYN to port 853 (Private DNS probe)
+        val v4Syn = ByteArray(40)
+        v4Syn[0] = 0x45.toByte()
+        v4Syn[3] = 40
+        v4Syn[9] = 6 // TCP
+        v4Syn[12] = 10; v4Syn[13] = 10; v4Syn[14] = 250.toByte(); v4Syn[15] = 2
+        v4Syn[16] = 10; v4Syn[17] = 10; v4Syn[18] = 250.toByte(); v4Syn[19] = 1
+        v4Syn[20] = 0xD0.toByte(); v4Syn[21] = 0x01 // srcPort
+        v4Syn[22] = 0x03; v4Syn[23] = 0x55 // dstPort 853
+        v4Syn[27] = 10 // SEQ=10
+        v4Syn[32] = 0x50.toByte()
+        v4Syn[33] = 0x02 // SYN
+
+        val v4Rst = PacketCodec.buildTcpResetIfSyn(v4Syn, v4Syn.size)
+        assertNotNull(v4Rst)
+        assertEquals(0x14, v4Rst!![33].toInt() and 0xFF) // RST + ACK
+        assertEquals(853, ((v4Rst[20].toInt() and 0xFF) shl 8) or (v4Rst[21].toInt() and 0xFF))
+        assertEquals(11, v4Rst[31].toInt() and 0xFF) // ACK = SEQ + 1
+
+        // IPv6 TCP SYN to port 853
+        val v6Syn = ByteArray(60)
+        v6Syn[0] = 0x60.toByte()
+        v6Syn[5] = 20
+        v6Syn[6] = 6
+        v6Syn[8] = 0xFD.toByte(); v6Syn[23] = 2
+        v6Syn[24] = 0xFD.toByte(); v6Syn[39] = 1
+        v6Syn[42] = 0x03; v6Syn[43] = 0x55 // dstPort 853
+        v6Syn[47] = 20 // SEQ=20
+        v6Syn[52] = 0x50.toByte()
+        v6Syn[53] = 0x02 // SYN
+
+        val v6Rst = PacketCodec.buildTcpResetIfSyn(v6Syn, v6Syn.size)
+        assertNotNull(v6Rst)
+        assertEquals(0x14, v6Rst!![53].toInt() and 0xFF)
+        assertEquals(21, v6Rst[51].toInt() and 0xFF)
+    }
+
+    @Test
+    fun packetCodec_rewritesDnsTxIdForCacheHits() {
+        val cached = byteArrayOf(0x12, 0x34, 0x81.toByte(), 0x80.toByte())
+        val query = byteArrayOf(0xAB.toByte(), 0xCD.toByte(), 0x01, 0x00)
+        val rewritten = PacketCodec.rewriteDnsTxId(cached, query)
+        assertEquals(0xAB, rewritten[0].toInt() and 0xFF)
+        assertEquals(0xCD, rewritten[1].toInt() and 0xFF)
+        assertEquals(0x12, cached[0].toInt() and 0xFF) // original cached array stays untouched
+    }
+
+    @Test
+    fun tungstenFacts_containsFactsAndMatchesSecretQueries() {
+        assertTrue(TungstenFacts.all.size >= 10)
+        assertTrue(TungstenFacts.matchesEasterEggQuery("74"))
+        assertTrue(TungstenFacts.matchesEasterEggQuery("Wolfram"))
+        assertTrue(TungstenFacts.matchesEasterEggQuery("tungsten"))
+        assertFalse(TungstenFacts.matchesEasterEggQuery("accelerometer"))
     }
 
     private fun buildSampleDnsQuery(): ByteArray {

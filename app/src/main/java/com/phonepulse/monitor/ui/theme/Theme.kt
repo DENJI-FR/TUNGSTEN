@@ -12,8 +12,10 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -78,8 +80,15 @@ fun PhonePulseTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val accent = appearance.accentColor.primaryColor
-    val secondary = appearance.accentColor.secondaryColor
+    val accent = remember(appearance.accentColor, appearance.customAccentArgb) {
+        appearance.resolvedPrimaryColor()
+    }
+    val secondary = remember(appearance.accentColor, appearance.customAccentArgb) {
+        appearance.resolvedSecondaryColor()
+    }
+    val onAccent = remember(accent) {
+        if (accent.luminance() > 0.52f) Color(0xFF090D12) else Color.White
+    }
     val isNothing = appearance.designStyle == AppDesignStyle.NOTHING_STYLE
     val isLight = !darkTheme && appearance.designStyle == AppDesignStyle.MATERIAL_3
 
@@ -92,8 +101,8 @@ fun PhonePulseTheme(
         }
         isLight -> lightColorScheme(
             primary = accent,
-            onPrimary = Color.White,
-            primaryContainer = accent.copy(alpha = 0.14f),
+            onPrimary = onAccent,
+            primaryContainer = accent.copy(alpha = 0.16f),
             onPrimaryContainer = Color(0xFF0F172A),
             secondary = secondary,
             onSecondary = Color.White,
@@ -108,8 +117,8 @@ fun PhonePulseTheme(
         )
         isNothing -> darkColorScheme(
             primary = accent,
-            onPrimary = if (accent == PulseColors.DarkText || appearance.accentColor == AppAccentColor.TUNGSTEN_SILVER) Color.Black else Color.White,
-            primaryContainer = accent.copy(alpha = 0.18f),
+            onPrimary = onAccent,
+            primaryContainer = accent.copy(alpha = 0.22f),
             onPrimaryContainer = Color.White,
             secondary = secondary,
             onSecondary = Color.Black,
@@ -124,8 +133,8 @@ fun PhonePulseTheme(
         )
         else -> darkColorScheme(
             primary = accent,
-            onPrimary = Color(0xFF041421),
-            primaryContainer = accent.copy(alpha = 0.18f),
+            onPrimary = onAccent,
+            primaryContainer = accent.copy(alpha = 0.22f),
             onPrimaryContainer = Color.White,
             secondary = secondary,
             onSecondary = Color(0xFF042F2E),

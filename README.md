@@ -1,26 +1,57 @@
-# Tungsten
+# Tungsten (Atomic No. 74 • W)
 
-**Tungsten** is a native Android (Kotlin + Jetpack Compose + Material 3) hardware/software diagnostics, customizable internet speedtest, and zero-root on-device VPN firewall application.
+**Tungsten** is an open-source, zero-root native Android diagnostics, customizable internet speedtest, and local `VpnService` firewall application built with **Kotlin**, **Jetpack Compose**, and **Material 3**.
 
-## Download APK
+[![Download Latest APK](https://img.shields.io/badge/Download-Tungsten%20v1.4.0%20APK-38BDF8?style=for-the-badge)](https://github.com/DENJI-FR/PhonePulse/raw/v1.4.0/releases/Tungsten-v1.4.0-debug.apk)
 
-- **Latest APK (v1.3.0)**: [Tungsten-v1.3.0-debug.apk](https://github.com/DENJI-FR/PhonePulse/raw/v1.3.0/releases/Tungsten-v1.3.0-debug.apk) (Android 8.0+ / API 26+)
+---
 
-## Features
+## Core Features
 
-- **Metallic Tungsten `W` Icon & Adaptive Monochrome Layer**: Pure black adaptive icon with metallic silver split `W` emblem and Android 13+ themed icon support.
-- **All-in-One `Settings` & Theme Engine**:
-  - Switch live between **Liquid Glass**, **Nothing Style**, and **Material 3** (plus Material You Dynamic Color on Android 12+).
-  - Customize **Tile Size** (`Compact`, `Standard`, `Large`), **Corner Geometry** (`Sharp`, `Balanced`, `Soft Pill`), **Glass & Card Translucency** (`0%–100%`), **Accent Color**, **Animation Speed**, and **Nothing-style Monospace Headings**, plus quick-access toggles for all app features in one place.
-- **5G+ / Jio True5G-Compatible Local VPN Firewall (`VpnService`)**:
-  - Supports **NetShield DNS Filter** (IPv4 & IPv6 UDP/53 interception with regional privacy DNS presets in Switzerland, Sweden, Germany, Cyprus, and Global Anycast — without blackholing 5G+ data or Private DNS), **Per-App Blocklist**, **Per-App Allowlist**, and **Kill-Switch Lockdown**.
-  - Includes a live **Test Connectivity & DNS** diagnostic check inside the Shield tab.
-  - *Note*: Runs strictly on-device with no remote exit servers; public IP masking requires an external VPN server.
-- **Nothing OS Quick Settings Tiles**: One-tap pin **Tungsten VPN** & **Tungsten Stats** tiles into Quick Settings + launcher long-press shortcuts.
-- **Customizable Native Speedtest & Device Telemetry Hub**: Multi-threaded speedtest + real-time Hardware, Power, System, and Sensor monitoring.
+### 1. Real-Time Hardware & Software Diagnostics (`Overview` + `Device` Hub)
+- **Processor & SoC**: Live CPU utilization (`/proc/stat` + scaling fallback), SoC model, ABI & 64-bit status, per-core frequencies & governors, and an on-demand 2.5s multi-threaded **CPU Burst Probe**.
+- **Memory & Storage**: Physical RAM usage, low-RAM thresholds, JVM/native heap allocation, kernel cache/swap, and mounted `StatFs` storage partitions.
+- **Display & GPU**: OpenGL ES GPU renderer/vendor/version probe (`EGL14`/`GLES20`), screen resolution, DPI, refresh rates, HDR capabilities, and wide color gamut status.
+- **Power & Thermal**: Battery percentage, charging source, health, temperature, voltage, live current (mA/A) & wattage (W), cycle count (API 34+), Android `PowerManager` thermal status & 10s headroom, and kernel thermal zones.
+- **System & Network**: Android release/API level, security patch, kernel, bootloader, radio baseband, boot uptime vs. deep sleep, ADB/developer flags, live RX/TX throughput (`TrafficStats`), Wi-Fi standard/RSSI/link speed, and cellular state.
+- **Sensors**: Live streaming readouts (accelerometer, gyroscope, magnetometer, ambient light, barometer, proximity) + searchable hardware sensor catalog + 1-tap JSON report export.
+
+### 2. Customizable Native Internet Speedtest (`Speed`)
+- **Modes**: `Full Suite`, `Ping & Jitter`, `Download Only`, `Upload Only`.
+- **Endpoints**: Cloudflare Global Edge, Cloudflare `1.1.1.1`, or **Custom URLs** (ping, download, upload).
+- **Tuning**: `1–8` parallel streams, `5–30s` phase duration, `10–100 MB` download & `2–25 MB` upload payloads, `5–20` ping probes, TCP slow-start warmup discard, selectable units (`Mbps`, `MB/s`, `Kbps`), animated arc gauge, and persistent history.
+
+### 3. Resilient Local VPN Firewall & Encrypted DoH Shield (`Shield`)
+- **5G+ / Jio True5G Compatible**: Uses **Encrypted DNS-over-HTTPS (RFC 8484)** over port 443 (`AdGuard`, `Cloudflare Security`, `Cloudflare 1.1.1.1`, `DNS.SB`, `Mullvad`, `Google`), plus IPv6 & IPv4 UDP/53 forwarding, 60s sub-millisecond DNS cache, instant `TCP SYN -> RST|ACK` handling for Android Private DNS (`853`), and **Automatic Healthy Failover**.
+- **4 Firewall Modes**: `NetShield Encrypted DNS`, `Per-App Blocklist`, `Per-App Allowlist`, and `Kill-Switch Lockdown`.
+- **Privacy & Leak Protection**: NetShield ad/tracker/telemetry/DoH-canary filtering, custom domain blocklist, `allowBypass` disabled by default, live traffic logs, and an in-app **Test Connectivity, DoH & DNS** diagnostic check.
+  > *Note: Tungsten operates locally on-device with no remote exit servers; allowed traffic uses your carrier/Wi-Fi IP while DNS queries are encrypted and blocked apps/trackers are stopped locally.*
+
+### 4. Nothing OS Quick Settings & Shortcuts
+- **Native Quick Settings Tiles**: **Tungsten VPN** (1-tap shield toggle + blocked counter) and **Tungsten Stats** (live battery %, temp, RAM %).
+- **One-Tap Pinning**: Pin tiles directly from inside the app on Android 13+ / Nothing OS, plus launcher long-press shortcuts to Speedtest & Firewall.
+
+### 5. All-in-One `Settings` & HSV Color Circle Studio
+- **Design Styles**: Switch live between **Liquid Glass**, **Nothing Style** (pure `#000000` OLED + monospace), and **Material 3** (with Material You Dynamic Color).
+- **Interactive Color Circle Picker**: Choose any hue and shade (`#RRGGBB`) via the full HSV color wheel + brightness slider.
+- **Granular Controls**: Tile size (`Compact`, `Standard`, `Large`), corner geometry (`Sharp`, `Balanced`, `Soft Pill`), glass translucency (`0–100%`), animation speed, and quick access to every app feature.
+
+### 6. Secret Element 74 (Wolfram) Easter Eggs
+- Tap the **Tungsten** header (or the Overview wave emblem) **5 times** — or search `74` / `wolfram` / `tungsten` in the Sensors tab — to unlock the **Wolfram Secret Lab** with real science facts and the **3,422 °C Filament Glow** theme!
+
+---
+
+## Installation
+
+1. Download **[Tungsten-v1.4.0-debug.apk](https://github.com/DENJI-FR/PhonePulse/raw/v1.4.0/releases/Tungsten-v1.4.0-debug.apk)** on your Android phone (Android 8.0 / API 26+).
+2. Open the APK and allow **Install unknown apps** if prompted.
+3. Or install via ADB:
+   ```bash
+   adb install Tungsten-v1.4.0-debug.apk
+   ```
 
 ## Build from Source
 
 ```bash
-./gradlew testDebugUnitTest assembleDebug
+./gradlew lintDebug testDebugUnitTest assembleDebug
 ```

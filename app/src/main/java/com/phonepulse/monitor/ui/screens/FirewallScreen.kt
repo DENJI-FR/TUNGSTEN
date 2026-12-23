@@ -382,14 +382,18 @@ fun FirewallScreen(
                         "${cfg.dnsPreset.label} (${cfg.dnsPreset.region})"
                     )
                     SpecRow(
-                        "5G+ Dual-Stack DNS",
-                        "IPv4 + IPv6 UDP/53 Intercepted",
+                        "Active Transport",
+                        if (live.isRunning) live.activeTransportLabel else "Standby"
+                    )
+                    SpecRow(
+                        "Encrypted DoH + Failover",
+                        "${if (cfg.useEncryptedDoh) "DoH ON" else "UDP/53"} • ${if (cfg.autoFailoverDns) "Failover ON" else "Strict"}",
                         valueColor = PulseColors.EmeraldOk
                     )
                     SpecRow(
-                        "Browser DoH Canary Guard",
-                        if (cfg.blockDohBypass) "Active (Private DNS safe)" else "Off",
-                        valueColor = if (cfg.blockDohBypass) PulseColors.EmeraldOk else PulseColors.AmberWarn
+                        "5G+ Dual-Stack & Private DNS",
+                        "IPv4 + IPv6 UDP/53 • Fast TCP/853 Reset",
+                        valueColor = PulseColors.EmeraldOk
                     )
                     SpecRow(
                         "Socket Bypass (allowBypass)",
@@ -398,7 +402,7 @@ fun FirewallScreen(
                         showDivider = false
                     )
                     Text(
-                        text = "Honest network behavior: Tungsten uses local on-device VpnService with no remote exit servers. Allowed web traffic uses your carrier/Wi-Fi IP while DNS queries go through your chosen regional resolver (${cfg.dnsPreset.region}) and blocked apps/trackers are dropped locally. Full public-IP masking requires external VPN servers.",
+                        text = "How it works: Tungsten protects your phone locally with zero root. DNS lookups use Encrypted DoH across your chosen regional resolver (${cfg.dnsPreset.region}) with automatic failover if a carrier blocks port 53. Allowed web traffic uses your carrier/Wi-Fi IP; masking your public IP across international exit servers requires an external VPN server.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -410,9 +414,9 @@ fun FirewallScreen(
                     ) {
                         Text(
                             if (uiState.isFirewallSelfCheckRunning) {
-                                "Testing Internet, DNS & Private DNS..."
+                                "Testing Internet, DoH & Private DNS..."
                             } else {
-                                "Test Connectivity & DNS"
+                                "Test Connectivity, DoH & DNS"
                             }
                         )
                     }
@@ -451,8 +455,9 @@ fun FirewallScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     SpecRow("Blocked Packets", "${live.blockedPacketCount}")
-                    SpecRow("IPv6 Leak Packets Dropped", "${live.ipv6PacketsDropped}")
+                    SpecRow("IPv6 Filtered (Blocklist/Lockdown)", "${live.ipv6PacketsDropped}")
                     SpecRow("Blocked Data", TelemetryFormatters.formatBytes(live.blockedBytes))
+                    SpecRow("DNS Cache Hits (<1ms)", "${live.dnsCacheHits}")
                     SpecRow(
                         "DNS Queries (Blocked / Total)",
                         "${live.dnsQueriesBlocked} / ${live.dnsQueriesTotal}",
@@ -716,8 +721,26 @@ fun FirewallScreen(
 
                 item {
                     SettingSwitchRow(
-                        title = "IPv6 & AAAA Leak Sinkhole",
-                        subtitle = "Sinkhole ::/0 IPv6 traffic & suppress AAAA records on 5G+ dual-stack",
+                        title = "Encrypted DoH Upstream (Port 443)",
+                        subtitle = "Encrypt DNS over HTTPS to bypass carrier port-53 blocks on Jio/5G+",
+                        checked = cfg.useEncryptedDoh,
+                        onCheckedChange = { v -> onUpdateConfig { it.copy(useEncryptedDoh = v) } }
+                    )
+                }
+
+                item {
+                    SettingSwitchRow(
+                        title = "Automatic DNS Failover",
+                        subtitle = "Auto-switch to healthy DoH if chosen resolver is unreachable",
+                        checked = cfg.autoFailoverDns,
+                        onCheckedChange = { v -> onUpdateConfig { it.copy(autoFailoverDns = v) } }
+                    )
+                }
+
+                item {
+                    SettingSwitchRow(
+                        title = "Block IPv6 on App Blocklist/Lockdown",
+                        subtitle = "Prevent IPv6 bypass when blocking specific apps or in Lockdown",
                         checked = cfg.blockIpv6,
                         onCheckedChange = { v -> onUpdateConfig { it.copy(blockIpv6 = v) } }
                     )

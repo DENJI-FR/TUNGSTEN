@@ -398,13 +398,35 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
                 val colo = traceLines?.firstOrNull { it.startsWith("colo=") }?.removePrefix("colo=")
                 val loc = traceLines?.firstOrNull { it.startsWith("loc=") }?.removePrefix("loc=")
 
+                val dohReachable = runCatching {
+                    val q = byteArrayOf(
+                        0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                        7, 'e'.code.toByte(), 'x'.code.toByte(), 'a'.code.toByte(), 'm'.code.toByte(), 'p'.code.toByte(), 'l'.code.toByte(), 'e'.code.toByte(),
+                        3, 'c'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(), 0,
+                        0, 1, 0, 1
+                    )
+                    val conn = (URL("https://94.140.14.14/dns-query").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 3500
+                        readTimeout = 3500
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/dns-message")
+                        setRequestProperty("Accept", "application/dns-message")
+                    }
+                    conn.outputStream.use { it.write(q); it.flush() }
+                    val code = conn.responseCode
+                    conn.disconnect()
+                    code in 200..299
+                }.getOrDefault(false)
+
                 buildString {
                     appendLine("Internet Reachability: ${if (publicIp != null) "Online ($publicIp • $loc/$colo)" else "Offline / Blocked"}")
                     appendLine("DNS Lookup (example.com): ${dnsCheck ?: "Failed"}")
+                    appendLine("Encrypted DoH Tunnel (HTTPS/443): ${if (dohReachable) "Healthy (HTTP 200)" else "Unavailable"}")
                     append("Android Private DNS: $privateDnsMode")
                     if (!privateDnsSpec.isNullOrBlank()) append(" ($privateDnsSpec)")
                     if (privateDnsMode == "hostname") {
-                        append("\nTip: System Private DNS is set to a custom hostname, which may bypass local DNS filtering unless set to Automatic or Off.")
+                        append("\nTip: System Private DNS is forced to a custom hostname, which may bypass local NetShield unless set to Automatic or Off.")
                     }
                 }
             }
