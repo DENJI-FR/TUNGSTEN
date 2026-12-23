@@ -61,7 +61,7 @@ fun HardwareScreen(
                     TelemetryFormatters.formatPercent(cpu.systemCpuUsagePercent ?: cpu.appCpuUsagePercent)
                 )
                 SpecRow(
-                    "PhonePulse Process CPU",
+                    "Tungsten Process CPU",
                     TelemetryFormatters.formatPercent(cpu.appCpuUsagePercent),
                     showDivider = false
                 )

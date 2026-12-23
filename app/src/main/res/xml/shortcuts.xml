@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_firewall"
+        android:enabled="true"
+        android:icon="@drawable/ic_qs_shield"
+        android:shortcutShortLabel="@string/shortcut_firewall_short"
+        android:shortcutLongLabel="@string/shortcut_firewall_long">
+        <intent
+            android:action="com.phonepulse.monitor.ACTION_OPEN_FIREWALL"
+            android:targetPackage="com.phonepulse.monitor"
+            android:targetClass="com.phonepulse.monitor.ui.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_speedtest"
+        android:enabled="true"
+        android:icon="@drawable/ic_qs_pulse"
+        android:shortcutShortLabel="@string/shortcut_speedtest_short"
+        android:shortcutLongLabel="@string/shortcut_speedtest_long">
+        <intent
+            android:action="com.phonepulse.monitor.ACTION_OPEN_SPEEDTEST"
+            android:targetPackage="com.phonepulse.monitor"
+            android:targetClass="com.phonepulse.monitor.ui.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -1,3 +1,9 @@
 <resources>
-    <string name="app_name">PhonePulse</string>
+    <string name="app_name">Tungsten</string>
+    <string name="qs_firewall_label">Tungsten VPN</string>
+    <string name="qs_stats_label">Tungsten Stats</string>
+    <string name="shortcut_speedtest_short">Speedtest</string>
+    <string name="shortcut_speedtest_long">Run Internet Speedtest</string>
+    <string name="shortcut_firewall_short">Firewall</string>
+    <string name="shortcut_firewall_long">Open VPN Firewall</string>
 </resources>

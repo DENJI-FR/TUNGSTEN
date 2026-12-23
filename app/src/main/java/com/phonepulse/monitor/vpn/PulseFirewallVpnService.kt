@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.IpPrefix
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -104,28 +105,33 @@ class PulseFirewallVpnService : VpnService() {
 
     private fun establishTunnel(config: FirewallConfig): ParcelFileDescriptor? {
         val builder = Builder()
-            .setSession("PhonePulse Firewall")
+            .setSession("Tungsten Firewall")
             .setMtu(1500)
             .addAddress("10.10.250.2", 32)
 
-        if (config.allowLanTraffic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // Never call allowBypass() unless user explicitly opts in — prevents apps from leaking around VPN!
+        if (config.allowSystemBypass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { builder.allowBypass() }
         }
 
         when (config.mode) {
             FirewallMode.DNS_SHIELD -> {
-                // Only intercept DNS traffic to 10.10.250.1/32; regular app traffic stays native!
+                // Route all DNS to local TUN resolver; sinkhole IPv6 ::/0 if blockIpv6 is enabled to stop 5G+ IPv6/ISP-DNS leaks!
                 builder.addDnsServer("10.10.250.1")
                 builder.addRoute("10.10.250.1", 32)
-                if (config.autoProtectPhonePulse) {
+                if (config.blockIpv6) {
+                    builder.addAddress("fd00:10:10::2", 128)
+                    builder.addDnsServer("fd00:10:10::1")
+                    builder.addRoute("::", 0)
+                }
+                if (config.autoProtectTungsten) {
                     runCatching { builder.addDisallowedApplication(packageName) }
                 }
             }
             FirewallMode.PER_APP_BLOCKLIST -> {
                 val targets = config.blockedPackages
-                    .filter { !(config.autoProtectPhonePulse && it == packageName) }
+                    .filter { !(config.autoProtectTungsten && it == packageName) }
                 if (targets.isEmpty()) {
-                    // Stand-by local interface without disrupting traffic when 0 apps are blocked
                     builder.addRoute("10.10.250.1", 32)
                     runCatching { builder.addAllowedApplication(packageName) }
                 } else {
@@ -134,6 +140,7 @@ class PulseFirewallVpnService : VpnService() {
                         builder.addAddress("fd00:10:10::2", 128)
                         builder.addRoute("::", 0)
                     }
+                    excludeLanSubnetsIfWanted(builder, config)
                     targets.forEach { pkg ->
                         runCatching { builder.addAllowedApplication(pkg) }
                     }
@@ -145,7 +152,8 @@ class PulseFirewallVpnService : VpnService() {
                     builder.addAddress("fd00:10:10::2", 128)
                     builder.addRoute("::", 0)
                 }
-                if (config.autoProtectPhonePulse) {
+                excludeLanSubnetsIfWanted(builder, config)
+                if (config.autoProtectTungsten) {
                     runCatching { builder.addDisallowedApplication(packageName) }
                 }
                 config.allowedPackages.forEach { pkg ->
@@ -156,9 +164,12 @@ class PulseFirewallVpnService : VpnService() {
                 builder.addRoute("0.0.0.0", 0)
                 if (config.blockIpv6) {
                     builder.addAddress("fd00:10:10::2", 128)
+                    builder.addDnsServer("fd00:10:10::1")
                     builder.addRoute("::", 0)
                 }
-                if (config.autoProtectPhonePulse) {
+                builder.addDnsServer("10.10.250.1")
+                excludeLanSubnetsIfWanted(builder, config)
+                if (config.autoProtectTungsten) {
                     runCatching { builder.addDisallowedApplication(packageName) }
                 }
                 config.bypassPackages.forEach { pkg ->
@@ -168,6 +179,20 @@ class PulseFirewallVpnService : VpnService() {
         }
 
         return builder.establish()
+    }
+
+    private fun excludeLanSubnetsIfWanted(builder: Builder, config: FirewallConfig) {
+        if (!config.allowLanTraffic || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val lanCidrs = listOf(
+            "10.0.0.0" to 8,
+            "172.16.0.0" to 12,
+            "192.168.0.0" to 16
+        )
+        lanCidrs.forEach { (addr, prefix) ->
+            runCatching {
+                builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), prefix))
+            }
+        }
     }
 
     private suspend fun runPacketLoop(
@@ -210,11 +235,11 @@ class PulseFirewallVpnService : VpnService() {
                     protocol = inspected?.protocol ?: "IP",
                     destination = dest,
                     bytes = length,
+                    isIpv6 = inspected?.version == 6,
                     recordLog = config.logBlockedTraffic
                 )
             }
         } catch (_: Throwable) {
-            // Normal on TUN fd close
         } finally {
             runCatching { input.close() }
             runCatching { output.close() }
@@ -228,16 +253,22 @@ class PulseFirewallVpnService : VpnService() {
         tunOutput: FileOutputStream
     ) {
         val domain = dnsPacket.queryDomain ?: "unknown"
-        val isBlocked = PacketCodec.shouldBlockDomain(domain, config)
+        val isAaaaBlocked = config.blockIpv6 && dnsPacket.queryType == 28 // QTYPE AAAA
+        val isDomainBlocked = PacketCodec.shouldBlockDomain(domain, config)
+        val isBlocked = isDomainBlocked || isAaaaBlocked
+
         FirewallRuntimeBus.recordDnsEvent(
-            domain = domain,
+            domain = if (isAaaaBlocked && !isDomainBlocked) "$domain (AAAA)" else domain,
             blocked = isBlocked,
             bytes = dnsPacket.dnsPayload.size,
             recordLog = config.logBlockedTraffic
         )
 
-        val responseDns: ByteArray? = if (isBlocked) {
-            PacketCodec.buildBlockedDnsPayload(dnsPacket.dnsPayload)
+        val responseDns: ByteArray? = if (isDomainBlocked) {
+            PacketCodec.buildBlockedDnsPayload(dnsPacket.dnsPayload, rcode = 3)
+        } else if (isAaaaBlocked) {
+            // Return clean NOERROR (0 answers) for AAAA so clients connect cleanly over IPv4 without IPv6 leak
+            PacketCodec.buildBlockedDnsPayload(dnsPacket.dnsPayload, rcode = 0)
         } else {
             forwardDnsToUpstream(dnsPacket.dnsPayload, upstreamIp)
         }
@@ -299,10 +330,10 @@ class PulseFirewallVpnService : VpnService() {
     }
 
     private fun buildSummary(config: FirewallConfig): String = when (config.mode) {
-        FirewallMode.PER_APP_BLOCKLIST -> "${config.blockedPackages.size} apps blocked"
-        FirewallMode.PER_APP_ALLOWLIST -> "${config.allowedPackages.size} apps allowed"
-        FirewallMode.DNS_SHIELD -> "DNS ${config.resolvedDnsIp()} • ${if (config.blockAdsAndTrackers) "NetShield On" else "Custom"}"
-        FirewallMode.STRICT_LOCKDOWN -> "Strict Lockdown (${config.bypassPackages.size} bypassed)"
+        FirewallMode.PER_APP_BLOCKLIST -> "${config.blockedPackages.size} apps blocked • IPv6 guard ${if (config.blockIpv6) "ON" else "OFF"}"
+        FirewallMode.PER_APP_ALLOWLIST -> "${config.allowedPackages.size} apps allowed • IPv6 guard ${if (config.blockIpv6) "ON" else "OFF"}"
+        FirewallMode.DNS_SHIELD -> "DNS ${config.resolvedDnsIp()} • ${if (config.blockIpv6) "IPv6 Sinkhole ON" else "IPv4 DNS"}"
+        FirewallMode.STRICT_LOCKDOWN -> "Zero-Leak Lockdown (${config.bypassPackages.size} bypassed)"
     }
 
     private fun ensureNotificationChannel() {
@@ -310,7 +341,7 @@ class PulseFirewallVpnService : VpnService() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "PhonePulse Firewall",
+                "Tungsten Firewall",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Active on-device VPN firewall and DNS filter status"
@@ -334,8 +365,8 @@ class PulseFirewallVpnService : VpnService() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("PhonePulse Firewall Active")
+            .setSmallIcon(R.drawable.ic_qs_shield)
+            .setContentTitle("Tungsten Firewall Active")
             .setContentText(summary)
             .setOngoing(true)
             .setContentIntent(openIntent)
@@ -347,7 +378,7 @@ class PulseFirewallVpnService : VpnService() {
         const val ACTION_START = "com.phonepulse.monitor.vpn.START"
         const val ACTION_RELOAD = "com.phonepulse.monitor.vpn.RELOAD"
         const val ACTION_STOP = "com.phonepulse.monitor.vpn.STOP"
-        private const val CHANNEL_ID = "phonepulse_firewall_channel"
+        private const val CHANNEL_ID = "tungsten_firewall_channel"
         private const val NOTIFICATION_ID = 4401
 
         fun start(context: Context) {

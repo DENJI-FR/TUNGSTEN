@@ -40,10 +40,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,6 +89,7 @@ import com.phonepulse.monitor.ui.components.StatusBadge
 import com.phonepulse.monitor.ui.components.TelemetrySectionCard
 import com.phonepulse.monitor.ui.theme.PulseColors
 import com.phonepulse.monitor.vpn.PulseFirewallVpnService
+import com.phonepulse.monitor.vpn.QuickSettingsHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -112,6 +115,7 @@ fun FirewallScreen(
     val live = uiState.firewallLiveStatus
     var showConfigSheet by remember { mutableStateOf(false) }
     var newDomainInput by remember { mutableStateOf("") }
+    var qsPinFeedback by remember { mutableStateOf<String?>(null) }
 
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -204,9 +208,9 @@ fun FirewallScreen(
         item {
             FluidEntrance(index = 0) {
                 TelemetrySectionCard(
-                    title = "On-Device VPN Firewall",
+                    title = "Tungsten VPN Firewall",
                     icon = Icons.Rounded.Security,
-                    badgeText = if (live.isRunning) "PROTECTED" else "STANDBY",
+                    badgeText = if (live.isRunning) "SHIELDED" else "STANDBY",
                     badgeColor = if (live.isRunning) PulseColors.EmeraldOk else PulseColors.AmberWarn
                 ) {
                     Row(
@@ -248,7 +252,7 @@ fun FirewallScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (live.isRunning) "Firewall Active • ${cfg.mode.title}" else "Firewall Disconnected",
+                                text = if (live.isRunning) "Active • ${cfg.mode.title}" else "Firewall Disconnected",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -256,7 +260,7 @@ fun FirewallScreen(
                                 text = if (live.isRunning) {
                                     live.activeFilterSummary
                                 } else {
-                                    "Uses Android VpnService locally on-device with zero root required."
+                                    "On-device zero-root VpnService firewall with IPv6 & DoH leak protection."
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -291,7 +295,7 @@ fun FirewallScreen(
                                 modifier = Modifier.padding(end = 6.dp)
                             )
                             Text(
-                                text = if (live.isRunning) "Disconnect VPN" else "Activate Firewall",
+                                text = if (live.isRunning) "Disconnect VPN" else "Activate Shield",
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -316,7 +320,95 @@ fun FirewallScreen(
         item {
             FluidEntrance(index = 1) {
                 TelemetrySectionCard(
-                    title = "Firewall Mode & Rules",
+                    title = "Nothing OS / Quick Settings Tiles",
+                    icon = Icons.Rounded.PushPin,
+                    badgeText = if (QuickSettingsHelper.isPinSupported()) "ONE-TAP PIN" else "MANUAL PIN",
+                    badgeColor = PulseColors.CyanPrimary
+                ) {
+                    Text(
+                        text = "Pin Tungsten VPN & Live Stats directly into your Nothing Phone Quick Settings shade or lock-screen widgets.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                QuickSettingsHelper.requestPinFirewallTile(context) { msg ->
+                                    qsPinFeedback = msg
+                                }
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Pin VPN Tile")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                QuickSettingsHelper.requestPinStatsTile(context) { msg ->
+                                    qsPinFeedback = msg
+                                }
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Pin Stats Tile")
+                        }
+                    }
+                    qsPinFeedback?.let { feedback ->
+                        Text(
+                            text = feedback,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PulseColors.CyanPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            FluidEntrance(index = 2) {
+                TelemetrySectionCard(
+                    title = "Leak Shield & Intentional Architecture",
+                    icon = Icons.Rounded.VerifiedUser,
+                    badgeText = if (!cfg.allowSystemBypass && cfg.blockIpv6 && cfg.blockDohBypass) "HARDENED" else "CUSTOM",
+                    badgeColor = if (!cfg.allowSystemBypass && cfg.blockIpv6 && cfg.blockDohBypass) PulseColors.EmeraldOk else PulseColors.AmberWarn
+                ) {
+                    SpecRow(
+                        "IPv6 / 5G+ Leak Sinkhole",
+                        if (cfg.blockIpv6) "Active (::/0 + AAAA guard)" else "Off",
+                        valueColor = if (cfg.blockIpv6) PulseColors.EmeraldOk else PulseColors.AmberWarn
+                    )
+                    SpecRow(
+                        "Browser DoH Bypass Guard",
+                        if (cfg.blockDohBypass) "Active (DoH domains blocked)" else "Off",
+                        valueColor = if (cfg.blockDohBypass) PulseColors.EmeraldOk else PulseColors.AmberWarn
+                    )
+                    SpecRow(
+                        "Socket Bypass (allowBypass)",
+                        if (!cfg.allowSystemBypass) "Disabled (Anti-Leak)" else "Allowed",
+                        valueColor = if (!cfg.allowSystemBypass) PulseColors.EmeraldOk else PulseColors.AmberWarn
+                    )
+                    SpecRow(
+                        "Public IP Routing",
+                        "Intentional Direct IPv4 (Local Firewall)",
+                        showDivider = false
+                    )
+                    Text(
+                        text = "Intentional behavior: Tungsten runs strictly on-device without a remote proxy server. In NetShield / Per-App modes, allowed IPv4 traffic exits directly via your carrier/Wi-Fi IP (so external IP sites show your carrier IP while DNS, IPv6, DoH, trackers, and blocked apps are strictly intercepted). Switch to Kill-Switch Lockdown for a full zero-leak blackhole.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        item {
+            FluidEntrance(index = 3) {
+                TelemetrySectionCard(
+                    title = "Firewall Mode & Live Counters",
                     badgeText = cfg.mode.title
                 ) {
                     FlowRow(
@@ -337,6 +429,7 @@ fun FirewallScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     SpecRow("Blocked Packets", "${live.blockedPacketCount}")
+                    SpecRow("IPv6 Leak Packets Dropped", "${live.ipv6PacketsDropped}")
                     SpecRow("Blocked Data", TelemetryFormatters.formatBytes(live.blockedBytes))
                     SpecRow(
                         "DNS Queries (Blocked / Total)",
@@ -349,7 +442,7 @@ fun FirewallScreen(
 
         if (cfg.mode == FirewallMode.DNS_SHIELD) {
             item {
-                FluidEntrance(index = 2) {
+                FluidEntrance(index = 4) {
                     TelemetrySectionCard(
                         title = "NetShield & DNS Rules",
                         icon = Icons.Rounded.Dns,
@@ -404,7 +497,7 @@ fun FirewallScreen(
             }
         } else {
             item {
-                FluidEntrance(index = 2) {
+                FluidEntrance(index = 4) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = uiState.firewallAppSearch,
@@ -538,7 +631,7 @@ fun FirewallScreen(
                     val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
                     live.recentLogs.take(20).forEachIndexed { idx, log ->
                         val tagColor = when (log.action) {
-                            TrafficAction.BLOCKED, TrafficAction.FILTERED_DNS -> PulseColors.CoralCrit
+                            TrafficAction.BLOCKED, TrafficAction.BLOCKED_IPV6, TrafficAction.FILTERED_DNS -> PulseColors.CoralCrit
                             TrafficAction.ALLOWED_DNS -> PulseColors.EmeraldOk
                         }
                         SpecRow(
@@ -568,7 +661,7 @@ fun FirewallScreen(
             ) {
                 item {
                     Text(
-                        text = "Firewall & NetShield Settings",
+                        text = "Tungsten Shield Settings",
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center
@@ -601,6 +694,24 @@ fun FirewallScreen(
 
                 item {
                     SettingSwitchRow(
+                        title = "IPv6 & AAAA Leak Sinkhole",
+                        subtitle = "Sinkhole ::/0 IPv6 traffic & suppress AAAA records on 5G+ dual-stack",
+                        checked = cfg.blockIpv6,
+                        onCheckedChange = { v -> onUpdateConfig { it.copy(blockIpv6 = v) } }
+                    )
+                }
+
+                item {
+                    SettingSwitchRow(
+                        title = "Block Browser DoH Bypass",
+                        subtitle = "Block public DNS-over-HTTPS endpoints so browsers use NetShield",
+                        checked = cfg.blockDohBypass,
+                        onCheckedChange = { v -> onUpdateConfig { it.copy(blockDohBypass = v) } }
+                    )
+                }
+
+                item {
+                    SettingSwitchRow(
                         title = "NetShield Ad & Tracker Filter",
                         subtitle = "Block known ad networks and mobile analytics trackers",
                         checked = cfg.blockAdsAndTrackers,
@@ -619,28 +730,28 @@ fun FirewallScreen(
 
                 item {
                     SettingSwitchRow(
-                        title = "Block IPv6 on Filtered Apps",
-                        subtitle = "Prevent IPv6 leaks when blocking apps via VPN",
-                        checked = cfg.blockIpv6,
-                        onCheckedChange = { v -> onUpdateConfig { it.copy(blockIpv6 = v) } }
-                    )
-                }
-
-                item {
-                    SettingSwitchRow(
-                        title = "Auto-Exempt PhonePulse",
+                        title = "Auto-Exempt Tungsten",
                         subtitle = "Keep built-in Speedtest & diagnostics unblocked",
-                        checked = cfg.autoProtectPhonePulse,
-                        onCheckedChange = { v -> onUpdateConfig { it.copy(autoProtectPhonePulse = v) } }
+                        checked = cfg.autoProtectTungsten,
+                        onCheckedChange = { v -> onUpdateConfig { it.copy(autoProtectTungsten = v) } }
                     )
                 }
 
                 item {
                     SettingSwitchRow(
-                        title = "Allow LAN / Bypass",
-                        subtitle = "Permit local subnet devices & system bypass",
+                        title = "Exclude Private LAN Subnets",
+                        subtitle = "Keep 192.168/10/172.16 local Wi-Fi devices reachable (Android 13+)",
                         checked = cfg.allowLanTraffic,
                         onCheckedChange = { v -> onUpdateConfig { it.copy(allowLanTraffic = v) } }
+                    )
+                }
+
+                item {
+                    SettingSwitchRow(
+                        title = "Allow Socket Bypass (allowBypass)",
+                        subtitle = "Keep OFF for strict anti-leak; only enable if an app needs direct socket bind",
+                        checked = cfg.allowSystemBypass,
+                        onCheckedChange = { v -> onUpdateConfig { it.copy(allowSystemBypass = v) } }
                     )
                 }
 

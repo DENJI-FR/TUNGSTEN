@@ -67,20 +67,23 @@ class SpeedTestAndFirewallTests {
     }
 
     @Test
-    fun packetCodec_blocksAdsTrackersAndCustomDomains() {
+    fun packetCodec_blocksAdsTrackersDohAndCustomDomains() {
         val cfg = FirewallConfig(
             blockAdsAndTrackers = true,
             blockTelemetryDomains = true,
+            blockDohBypass = true,
             customBlockedDomains = setOf("exampleads.org")
         )
         assertTrue(PacketCodec.shouldBlockDomain("pagead2.googlesyndication.com", cfg))
         assertTrue(PacketCodec.shouldBlockDomain("sub.exampleads.org", cfg))
         assertTrue(PacketCodec.shouldBlockDomain("telemetry.vendor.net", cfg))
+        assertTrue(PacketCodec.shouldBlockDomain("dns.google", cfg))
+        assertTrue(PacketCodec.shouldBlockDomain("mozilla.cloudflare-dns.com", cfg))
         assertFalse(PacketCodec.shouldBlockDomain("wikipedia.org", cfg))
     }
 
     @Test
-    fun packetCodec_parsesIpv4UdpDnsQueryAndCraftsNxdomainResponse() {
+    fun packetCodec_parsesIpv4UdpDnsQueryAndCraftsNxdomainAndNoError() {
         // Minimal IPv4 (20B) + UDP (8B) + DNS query for "ads.doubleclick.net"
         val qname = byteArrayOf(
             3, 'a'.code.toByte(), 'd'.code.toByte(), 's'.code.toByte(),
@@ -95,7 +98,7 @@ class SpeedTestAndFirewallTests {
         dns[2] = 0x01; dns[3] = 0x00 // RD=1
         dns[5] = 0x01 // QDCOUNT=1
         System.arraycopy(qname, 0, dns, 12, qname.size)
-        dns[12 + qname.size + 1] = 1 // QTYPE A
+        dns[12 + qname.size + 1] = 28 // QTYPE AAAA
         dns[12 + qname.size + 3] = 1 // QCLASS IN
 
         val udpLen = 8 + dns.size
@@ -121,10 +124,15 @@ class SpeedTestAndFirewallTests {
         val parsedDns = PacketCodec.parseIpv4UdpDnsQuery(pkt, pkt.size)
         assertNotNull(parsedDns)
         assertEquals("ads.doubleclick.net", parsedDns!!.queryDomain)
+        assertEquals(28, parsedDns.queryType)
 
-        val blockedPayload = PacketCodec.buildBlockedDnsPayload(parsedDns.dnsPayload)
+        val blockedPayload = PacketCodec.buildBlockedDnsPayload(parsedDns.dnsPayload, rcode = 3)
         assertNotNull(blockedPayload)
         assertEquals(0x83, blockedPayload!![3].toInt() and 0xFF) // RA=1, RCODE=3 (NXDOMAIN)
+
+        val noErrorPayload = PacketCodec.buildBlockedDnsPayload(parsedDns.dnsPayload, rcode = 0)
+        assertNotNull(noErrorPayload)
+        assertEquals(0x80, noErrorPayload!![3].toInt() and 0xFF) // RA=1, RCODE=0 (NOERROR empty AAAA)
 
         val replyIp = PacketCodec.buildIpv4UdpResponsePacket(parsedDns, blockedPayload)
         assertEquals(20 + 8 + blockedPayload.size, replyIp.size)

@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,20 +50,41 @@ import com.phonepulse.monitor.ui.theme.PhonePulseTheme
 import com.phonepulse.monitor.ui.theme.PulseColors
 
 class MainActivity : ComponentActivity() {
+
+    private val telemetryViewModel: TelemetryViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleShortcutIntent(intent)
         setContent {
             PhonePulseTheme {
-                PhonePulseApp()
+                TungstenApp(viewModel = telemetryViewModel)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShortcutIntent(intent)
+    }
+
+    private fun handleShortcutIntent(intent: Intent?) {
+        when (intent?.action) {
+            ACTION_OPEN_FIREWALL -> telemetryViewModel.selectTab(MonitorTab.FIREWALL)
+            ACTION_OPEN_SPEEDTEST -> telemetryViewModel.selectTab(MonitorTab.SPEEDTEST)
+        }
+    }
+
+    companion object {
+        const val ACTION_OPEN_FIREWALL = "com.phonepulse.monitor.ACTION_OPEN_FIREWALL"
+        const val ACTION_OPEN_SPEEDTEST = "com.phonepulse.monitor.ACTION_OPEN_SPEEDTEST"
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PhonePulseApp(
+fun TungstenApp(
     viewModel: TelemetryViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -75,14 +97,14 @@ fun PhonePulseApp(
             TopAppBar(
                 title = {
                     Text(
-                        text = "PhonePulse",
+                        text = "Tungsten",
                         fontWeight = FontWeight.Bold
                     )
                 },
                 actions = {
                     if (uiState.firewallLiveStatus.isRunning) {
                         StatusBadge(
-                            text = "VPN ON",
+                            text = "SHIELD ON",
                             color = PulseColors.EmeraldOk,
                             modifier = Modifier.padding(end = 6.dp)
                         )
@@ -139,11 +161,11 @@ fun PhonePulseApp(
                             val json = viewModel.exportSnapshotJson()
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "application/json"
-                                putExtra(Intent.EXTRA_SUBJECT, "PhonePulse Diagnostics Report")
+                                putExtra(Intent.EXTRA_SUBJECT, "Tungsten Diagnostics Report")
                                 putExtra(Intent.EXTRA_TEXT, json)
                             }
                             context.startActivity(
-                                Intent.createChooser(sendIntent, "Export Device Telemetry JSON")
+                                Intent.createChooser(sendIntent, "Export Tungsten Telemetry JSON")
                             )
                         }
                     )

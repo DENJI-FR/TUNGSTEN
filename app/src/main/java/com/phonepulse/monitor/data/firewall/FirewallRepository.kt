@@ -43,16 +43,18 @@ object FirewallRuntimeBus {
         protocol: String,
         destination: String,
         bytes: Int,
+        isIpv6: Boolean,
         recordLog: Boolean
     ) {
         _liveStatus.update { current ->
+            val action = if (isIpv6) TrafficAction.BLOCKED_IPV6 else TrafficAction.BLOCKED
             val updatedLogs = if (recordLog) {
                 val entry = FirewallLogEntry(
                     id = logIdSeq.getAndIncrement(),
                     timestampMillis = System.currentTimeMillis(),
                     protocol = protocol,
                     destination = destination,
-                    action = TrafficAction.BLOCKED,
+                    action = action,
                     bytes = bytes
                 )
                 (listOf(entry) + current.recentLogs).take(60)
@@ -60,7 +62,8 @@ object FirewallRuntimeBus {
 
             current.copy(
                 blockedPacketCount = current.blockedPacketCount + 1L,
-                blockedBytes = current.blockedBytes + bytes.coerceAtLeast(0),
+                blockedBytes = current.blockedBytes + bytes.coerceAtLeast(0).toLong(),
+                ipv6PacketsDropped = current.ipv6PacketsDropped + if (isIpv6) 1L else 0L,
                 recentLogs = updatedLogs
             )
         }
@@ -100,6 +103,7 @@ object FirewallRuntimeBus {
             it.copy(
                 blockedPacketCount = 0L,
                 blockedBytes = 0L,
+                ipv6PacketsDropped = 0L,
                 dnsQueriesTotal = 0L,
                 dnsQueriesBlocked = 0L,
                 recentLogs = emptyList()
@@ -115,9 +119,9 @@ class FirewallRepository(context: Context) {
     private val packageManager = appContext.packageManager
 
     fun loadConfig(): FirewallConfig {
-        val modeName = prefs.getString(KEY_MODE, FirewallMode.PER_APP_BLOCKLIST.name)
+        val modeName = prefs.getString(KEY_MODE, FirewallMode.DNS_SHIELD.name)
         val mode = runCatching { FirewallMode.valueOf(modeName ?: "") }
-            .getOrDefault(FirewallMode.PER_APP_BLOCKLIST)
+            .getOrDefault(FirewallMode.DNS_SHIELD)
 
         val dnsName = prefs.getString(KEY_DNS_PRESET, DnsProviderPreset.ADGUARD_DNS.name)
         val dnsPreset = runCatching { DnsProviderPreset.valueOf(dnsName ?: "") }
@@ -132,10 +136,12 @@ class FirewallRepository(context: Context) {
             customDnsIp = prefs.getString(KEY_CUSTOM_DNS, "1.1.1.1") ?: "1.1.1.1",
             blockAdsAndTrackers = prefs.getBoolean(KEY_BLOCK_ADS, true),
             blockTelemetryDomains = prefs.getBoolean(KEY_BLOCK_TELEMETRY, true),
+            blockDohBypass = prefs.getBoolean(KEY_BLOCK_DOH, true),
             customBlockedDomains = prefs.getStringSet(KEY_CUSTOM_DOMAINS, emptySet())?.toSet() ?: emptySet(),
             blockIpv6 = prefs.getBoolean(KEY_BLOCK_IPV6, true),
-            autoProtectPhonePulse = prefs.getBoolean(KEY_PROTECT_SELF, true),
-            allowLanTraffic = prefs.getBoolean(KEY_ALLOW_LAN, true),
+            autoProtectTungsten = prefs.getBoolean(KEY_PROTECT_SELF, true),
+            allowLanTraffic = prefs.getBoolean(KEY_ALLOW_LAN, false),
+            allowSystemBypass = prefs.getBoolean(KEY_ALLOW_BYPASS, false),
             logBlockedTraffic = prefs.getBoolean(KEY_LOG_TRAFFIC, true)
         )
     }
@@ -150,10 +156,12 @@ class FirewallRepository(context: Context) {
             .putString(KEY_CUSTOM_DNS, config.customDnsIp)
             .putBoolean(KEY_BLOCK_ADS, config.blockAdsAndTrackers)
             .putBoolean(KEY_BLOCK_TELEMETRY, config.blockTelemetryDomains)
+            .putBoolean(KEY_BLOCK_DOH, config.blockDohBypass)
             .putStringSet(KEY_CUSTOM_DOMAINS, config.customBlockedDomains)
             .putBoolean(KEY_BLOCK_IPV6, config.blockIpv6)
-            .putBoolean(KEY_PROTECT_SELF, config.autoProtectPhonePulse)
+            .putBoolean(KEY_PROTECT_SELF, config.autoProtectTungsten)
             .putBoolean(KEY_ALLOW_LAN, config.allowLanTraffic)
+            .putBoolean(KEY_ALLOW_BYPASS, config.allowSystemBypass)
             .putBoolean(KEY_LOG_TRAFFIC, config.logBlockedTraffic)
             .apply()
     }
@@ -187,7 +195,7 @@ class FirewallRepository(context: Context) {
     }
 
     companion object {
-        private const val PREFS_NAME = "phonepulse_firewall"
+        private const val PREFS_NAME = "tungsten_firewall"
         private const val KEY_MODE = "mode"
         private const val KEY_BLOCKED_PKGS = "blocked_pkgs"
         private const val KEY_ALLOWED_PKGS = "allowed_pkgs"
@@ -196,10 +204,12 @@ class FirewallRepository(context: Context) {
         private const val KEY_CUSTOM_DNS = "custom_dns"
         private const val KEY_BLOCK_ADS = "block_ads"
         private const val KEY_BLOCK_TELEMETRY = "block_telemetry"
+        private const val KEY_BLOCK_DOH = "block_doh"
         private const val KEY_CUSTOM_DOMAINS = "custom_domains"
         private const val KEY_BLOCK_IPV6 = "block_ipv6"
         private const val KEY_PROTECT_SELF = "protect_self"
         private const val KEY_ALLOW_LAN = "allow_lan"
+        private const val KEY_ALLOW_BYPASS = "allow_bypass"
         private const val KEY_LOG_TRAFFIC = "log_traffic"
     }
 }

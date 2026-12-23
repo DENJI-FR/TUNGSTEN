@@ -17,7 +17,8 @@ object PacketCodec {
         val srcPort: Int,
         val dstPort: Int,
         val dnsPayload: ByteArray,
-        val queryDomain: String?
+        val queryDomain: String?,
+        val queryType: Int?
     )
 
     private val AD_TRACKER_PATTERNS = listOf(
@@ -77,6 +78,22 @@ object PacketCodec {
         "vortex.data.microsoft.com"
     )
 
+    private val DOH_BYPASS_DOMAINS = listOf(
+        "use-application-dns.net",
+        "mask.icloud.com",
+        "mask-h2.icloud.com",
+        "dns.google",
+        "dns.google.com",
+        "cloudflare-dns.com",
+        "mozilla.cloudflare-dns.com",
+        "1dot1dot1dot1.cloudflare-dns.com",
+        "dns.quad9.net",
+        "dns.adguard.com",
+        "dns.adguard-dns.com",
+        "doh.opendns.com",
+        "dns.nextdns.io"
+    )
+
     fun shouldBlockDomain(domain: String?, config: FirewallConfig): Boolean {
         val clean = domain?.trim()?.lowercase()?.trimEnd('.') ?: return false
         if (clean.isEmpty()) return false
@@ -85,6 +102,11 @@ object PacketCodec {
             val rule = custom.trim().lowercase().trimStart('.').trimEnd('.')
             if (rule.isNotEmpty() && (clean == rule || clean.endsWith(".$rule"))) {
                 return true
+            }
+        }
+        if (config.blockDohBypass) {
+            for (doh in DOH_BYPASS_DOMAINS) {
+                if (clean == doh || clean.endsWith(".$doh")) return true
             }
         }
         if (config.blockAdsAndTrackers) {
@@ -155,7 +177,7 @@ object PacketCodec {
         val ihl = (packet[0].toInt() and 0x0F) * 4
         if (ihl < 20 || length < ihl + 8) return null
         val proto = packet[9].toInt() and 0xFF
-        if (proto != 17) return null // UDP only
+        if (proto != 17) return null
 
         val srcPort = ((packet[ihl].toInt() and 0xFF) shl 8) or (packet[ihl + 1].toInt() and 0xFF)
         val dstPort = ((packet[ihl + 2].toInt() and 0xFF) shl 8) or (packet[ihl + 3].toInt() and 0xFF)
@@ -167,36 +189,44 @@ object PacketCodec {
         if (dnsLen < 12) return null
 
         val dnsPayload = packet.copyOfRange(dnsStart, dnsStart + dnsLen)
-        val domain = extractDnsQueryName(dnsPayload)
+        val (domain, qtype) = extractDnsQuestion(dnsPayload)
         return DnsPacket(
             srcIp = packet.copyOfRange(12, 16),
             dstIp = packet.copyOfRange(16, 20),
             srcPort = srcPort,
             dstPort = dstPort,
             dnsPayload = dnsPayload,
-            queryDomain = domain
+            queryDomain = domain,
+            queryType = qtype
         )
     }
 
-    fun extractDnsQueryName(dnsPayload: ByteArray): String? {
-        if (dnsPayload.size < 13) return null
+    fun extractDnsQueryName(dnsPayload: ByteArray): String? = extractDnsQuestion(dnsPayload).first
+
+    fun extractDnsQuestion(dnsPayload: ByteArray): Pair<String?, Int?> {
+        if (dnsPayload.size < 13) return null to null
         var idx = 12
         val labels = mutableListOf<String>()
         while (idx < dnsPayload.size) {
             val len = dnsPayload[idx].toInt() and 0xFF
-            if (len == 0) break
-            if ((len and 0xC0) != 0) break
+            if (len == 0) {
+                idx++
+                break
+            }
+            if ((len and 0xC0) != 0) return null to null
             idx++
-            if (idx + len > dnsPayload.size) return null
+            if (idx + len > dnsPayload.size) return null to null
             labels += String(dnsPayload, idx, len, Charsets.US_ASCII)
             idx += len
         }
-        return labels.takeIf { it.isNotEmpty() }?.joinToString(".")
+        val qtype = if (idx + 2 <= dnsPayload.size) {
+            ((dnsPayload[idx].toInt() and 0xFF) shl 8) or (dnsPayload[idx + 1].toInt() and 0xFF)
+        } else null
+        return labels.takeIf { it.isNotEmpty() }?.joinToString(".") to qtype
     }
 
-    fun buildBlockedDnsPayload(queryPayload: ByteArray): ByteArray? {
+    fun buildBlockedDnsPayload(queryPayload: ByteArray, rcode: Int = 3): ByteArray? {
         if (queryPayload.size < 12) return null
-        // Find end of Question section (QNAME + QTYPE + QCLASS)
         var idx = 12
         while (idx < queryPayload.size) {
             val len = queryPayload[idx].toInt() and 0xFF
@@ -210,11 +240,9 @@ object PacketCodec {
 
         val response = ByteArray(questionEnd)
         System.arraycopy(queryPayload, 0, response, 0, questionEnd)
-        // Flags: QR=1, Opcode=0, AA=0, TC=0, RD=queryRD, RA=1, Z=0, RCODE=3 (NXDOMAIN)
         val rd = queryPayload[2].toInt() and 0x01
         response[2] = (0x80 or rd).toByte()
-        response[3] = 0x83.toByte() // RA=1, RCODE=3 (NXDOMAIN)
-        // QDCOUNT = 1, ANCOUNT = 0, NSCOUNT = 0, ARCOUNT = 0
+        response[3] = (0x80 or (rcode and 0x0F)).toByte() // RA=1, RCODE (3=NXDOMAIN, 0=NOERROR empty AAAA)
         response[4] = 0
         response[5] = 1
         response[6] = 0
@@ -235,18 +263,16 @@ object PacketCodec {
         val totalLen = ipHeaderLen + udpLen
         val packet = ByteArray(totalLen)
 
-        // IPv4 Header (swap src and dst)
         packet[0] = 0x45.toByte()
         packet[1] = 0x00
         packet[2] = ((totalLen ushr 8) and 0xFF).toByte()
         packet[3] = (totalLen and 0xFF).toByte()
         packet[4] = 0
         packet[5] = 0
-        packet[6] = 0x40.toByte() // DF
+        packet[6] = 0x40.toByte()
         packet[7] = 0
-        packet[8] = 64.toByte() // TTL
-        packet[9] = 17.toByte() // UDP
-        // Checksum [10..11] filled below
+        packet[8] = 64.toByte()
+        packet[9] = 17.toByte()
         System.arraycopy(request.dstIp, 0, packet, 12, 4)
         System.arraycopy(request.srcIp, 0, packet, 16, 4)
 
@@ -254,14 +280,12 @@ object PacketCodec {
         packet[10] = ((ipChecksum ushr 8) and 0xFF).toByte()
         packet[11] = (ipChecksum and 0xFF).toByte()
 
-        // UDP Header (swap ports)
         packet[20] = ((request.dstPort ushr 8) and 0xFF).toByte()
         packet[21] = (request.dstPort and 0xFF).toByte()
         packet[22] = ((request.srcPort ushr 8) and 0xFF).toByte()
         packet[23] = (request.srcPort and 0xFF).toByte()
         packet[24] = ((udpLen ushr 8) and 0xFF).toByte()
         packet[25] = (udpLen and 0xFF).toByte()
-        // UDP checksum [26..27] = 0 (optional in IPv4, or computed with pseudo-header)
         System.arraycopy(dnsResponsePayload, 0, packet, 28, dnsResponsePayload.size)
 
         val udpChecksum = computeUdpIpv4Checksum(packet, ipHeaderLen, udpLen)
@@ -291,7 +315,6 @@ object PacketCodec {
 
     private fun computeUdpIpv4Checksum(packet: ByteArray, udpOffset: Int, udpLen: Int): Int {
         var sum = 0L
-        // Pseudo-header: srcIp (4) + dstIp (4) + zero + proto (17) + udpLen
         for (i in 12 until 20 step 2) {
             sum += ((packet[i].toInt() and 0xFF) shl 8) or (packet[i + 1].toInt() and 0xFF)
         }

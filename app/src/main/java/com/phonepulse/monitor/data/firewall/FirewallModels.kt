@@ -6,19 +6,19 @@ enum class FirewallMode(
 ) {
     PER_APP_BLOCKLIST(
         title = "Per-App Blocklist",
-        subtitle = "Block internet only for selected apps; other apps run at native speed"
+        subtitle = "Drop all IPv4/IPv6 traffic only for blocked apps; allowed apps bypass cleanly"
     ),
     PER_APP_ALLOWLIST(
         title = "Per-App Allowlist",
-        subtitle = "Block every app except the ones you explicitly allow"
+        subtitle = "Block all internet apps except the ones you explicitly allow"
     ),
     DNS_SHIELD(
-        title = "NetShield DNS Filter",
-        subtitle = "Filter ads, trackers & custom domains via custom upstream DNS"
+        title = "NetShield DNS + IPv6 Guard",
+        subtitle = "Filter ads, trackers, DoH bypasses & IPv6 leaks while keeping IPv4 web traffic fast"
     ),
     STRICT_LOCKDOWN(
         title = "Kill-Switch Lockdown",
-        subtitle = "Drop all internet traffic on device (except bypassed apps)"
+        subtitle = "Zero-leak blackhole: drop all IPv4/IPv6 traffic on device (except bypassed apps)"
     )
 }
 
@@ -37,7 +37,7 @@ enum class DnsProviderPreset(
 }
 
 data class FirewallConfig(
-    val mode: FirewallMode = FirewallMode.PER_APP_BLOCKLIST,
+    val mode: FirewallMode = FirewallMode.DNS_SHIELD,
     val blockedPackages: Set<String> = emptySet(),
     val allowedPackages: Set<String> = emptySet(),
     val bypassPackages: Set<String> = emptySet(),
@@ -45,10 +45,12 @@ data class FirewallConfig(
     val customDnsIp: String = "1.1.1.1",
     val blockAdsAndTrackers: Boolean = true,
     val blockTelemetryDomains: Boolean = true,
+    val blockDohBypass: Boolean = true,
     val customBlockedDomains: Set<String> = emptySet(),
     val blockIpv6: Boolean = true,
-    val autoProtectPhonePulse: Boolean = true,
-    val allowLanTraffic: Boolean = true,
+    val autoProtectTungsten: Boolean = true,
+    val allowLanTraffic: Boolean = false,
+    val allowSystemBypass: Boolean = false,
     val logBlockedTraffic: Boolean = true
 ) {
     fun resolvedDnsIp(): String {
@@ -70,6 +72,7 @@ data class FirewallAppEntry(
 
 enum class TrafficAction(val label: String) {
     BLOCKED("BLOCKED"),
+    BLOCKED_IPV6("IPv6 DROP"),
     FILTERED_DNS("DNS BLOCKED"),
     ALLOWED_DNS("DNS ALLOWED")
 }
@@ -85,10 +88,11 @@ data class FirewallLogEntry(
 
 data class FirewallLiveStatus(
     val isRunning: Boolean = false,
-    val activeMode: FirewallMode = FirewallMode.PER_APP_BLOCKLIST,
+    val activeMode: FirewallMode = FirewallMode.DNS_SHIELD,
     val activeFilterSummary: String = "Inactive",
     val blockedPacketCount: Long = 0L,
     val blockedBytes: Long = 0L,
+    val ipv6PacketsDropped: Long = 0L,
     val dnsQueriesTotal: Long = 0L,
     val dnsQueriesBlocked: Long = 0L,
     val startedAtMillis: Long? = null,
