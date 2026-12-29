@@ -53,6 +53,9 @@ fun DeviceHubScreen(
     val tabs = DeviceSubTab.entries
     val selectedIndex = tabs.indexOf(uiState.selectedDeviceSubTab).coerceAtLeast(0)
 
+    val isNothing = com.phonepulse.monitor.ui.theme.LocalAppearance.current.designStyle ==
+        com.phonepulse.monitor.ui.theme.AppDesignStyle.NOTHING_STYLE
+
     Column(modifier = modifier.fillMaxSize()) {
         Surface(
             modifier = Modifier
@@ -60,7 +63,10 @@ fun DeviceHubScreen(
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             shape = RoundedCornerShape(999.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+            border = BorderStroke(
+                1.dp,
+                if (isNothing) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+            )
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -81,7 +87,10 @@ fun DeviceHubScreen(
                         .width(pillWidth)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f))
+                        .background(
+                            if (isNothing) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f)
+                        )
                 )
 
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -89,7 +98,7 @@ fun DeviceHubScreen(
                         val isSelected = tab == uiState.selectedDeviceSubTab
                         val textColor by animateColorAsState(
                             targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
+                                if (isNothing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },

@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
@@ -374,12 +373,12 @@ fun SettingsScreen(
                             Text("Speedtest")
                         }
                         OutlinedButton(
-                            onClick = { onJumpToTab(MonitorTab.FIREWALL) },
+                            onClick = { onJumpToTab(MonitorTab.DEVICE) },
                             shape = RoundedCornerShape(999.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                            Text("Shield")
+                            Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+                            Text("Device Hub")
                         }
                     }
 
@@ -420,28 +419,14 @@ fun SettingsScreen(
                     icon = Icons.Rounded.PushPin,
                     badgeText = "74 • W"
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    OutlinedButton(
+                        onClick = {
+                            QuickSettingsHelper.requestPinStatsTile(context) { qsFeedback = it }
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                QuickSettingsHelper.requestPinFirewallTile(context) { qsFeedback = it }
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Pin VPN Tile")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                QuickSettingsHelper.requestPinStatsTile(context) { qsFeedback = it }
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Pin Stats Tile")
-                        }
+                        Text("Pin Stats Quick Tile")
                     }
                     qsFeedback?.let {
                         Text(
@@ -464,7 +449,7 @@ fun SettingsScreen(
                     ) {
                         SpecRow(
                             "Build (tap 3× for Wolfram Lab)",
-                            "Tungsten v1.4.0 • 3,422 °C",
+                            "Tungsten v2.1.0 • 3,422 °C",
                             showDivider = false
                         )
                     }

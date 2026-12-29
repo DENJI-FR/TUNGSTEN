@@ -56,15 +56,15 @@ enum class MotionSpeed(val label: String) {
 }
 
 data class AppearanceConfig(
-    val designStyle: AppDesignStyle = AppDesignStyle.LIQUID_GLASS,
-    val accentColor: AppAccentColor = AppAccentColor.CYAN,
+    val designStyle: AppDesignStyle = AppDesignStyle.NOTHING_STYLE,
+    val accentColor: AppAccentColor = AppAccentColor.NOTHING_RED,
     val customAccentArgb: Long? = null,
     val tileSize: TileSizePreset = TileSizePreset.STANDARD,
     val cornerStyle: CornerStyle = CornerStyle.BALANCED,
-    val translucencyPercent: Int = 78,
+    val translucencyPercent: Int = 85,
     val motionSpeed: MotionSpeed = MotionSpeed.FLUID,
     val useDynamicColor: Boolean = false,
-    val useMonospaceTitles: Boolean = false
+    val useMonospaceTitles: Boolean = true
 ) {
     fun resolvedPrimaryColor(): Color {
         return customAccentArgb?.let { Color(it) } ?: accentColor.primaryColor
@@ -91,12 +91,12 @@ class AppearanceRepository(context: Context) {
 
     fun load(): AppearanceConfig {
         val style = runCatching {
-            AppDesignStyle.valueOf(prefs.getString(KEY_STYLE, AppDesignStyle.LIQUID_GLASS.name) ?: "")
-        }.getOrDefault(AppDesignStyle.LIQUID_GLASS)
+            AppDesignStyle.valueOf(prefs.getString(KEY_STYLE, AppDesignStyle.NOTHING_STYLE.name) ?: "")
+        }.getOrDefault(AppDesignStyle.NOTHING_STYLE)
 
         val accent = runCatching {
-            AppAccentColor.valueOf(prefs.getString(KEY_ACCENT, AppAccentColor.CYAN.name) ?: "")
-        }.getOrDefault(AppAccentColor.CYAN)
+            AppAccentColor.valueOf(prefs.getString(KEY_ACCENT, AppAccentColor.NOTHING_RED.name) ?: "")
+        }.getOrDefault(AppAccentColor.NOTHING_RED)
 
         val customArgb = if (prefs.contains(KEY_CUSTOM_ARGB)) {
             prefs.getLong(KEY_CUSTOM_ARGB, 0L)
@@ -120,10 +120,10 @@ class AppearanceRepository(context: Context) {
             customAccentArgb = customArgb,
             tileSize = tileSize,
             cornerStyle = corner,
-            translucencyPercent = prefs.getInt(KEY_TRANSLUCENCY, 78).coerceIn(0, 100),
+            translucencyPercent = prefs.getInt(KEY_TRANSLUCENCY, 85).coerceIn(0, 100),
             motionSpeed = motion,
             useDynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, false),
-            useMonospaceTitles = prefs.getBoolean(KEY_MONO_TITLES, false)
+            useMonospaceTitles = prefs.getBoolean(KEY_MONO_TITLES, true)
         )
     }
 

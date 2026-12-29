@@ -94,9 +94,9 @@ fun OverviewScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FluidPulseEmblem(
                         loadRatio = (cpuPercent / 100f).coerceIn(0.15f, 1f),
@@ -105,18 +105,18 @@ fun OverviewScreen(
                         onTap = onEmblemSecretTap
                     )
                     Text(
-                        text = deviceTitle,
+                        text = deviceTitle.uppercase(),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center
                     )
                     Text(
                         text = if (snap.software.apiLevel > 0) {
-                            "Android ${snap.software.androidVersion} (API ${snap.software.apiLevel}) • ${snap.cpu.socModel}"
+                            "ANDROID ${snap.software.androidVersion} (API ${snap.software.apiLevel}) • ${snap.cpu.socModel}"
                         } else {
-                            "Gathering live hardware & software telemetry..."
+                            "GATHERING LIVE TELEMETRY..."
                         },
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
@@ -255,8 +255,8 @@ fun OverviewScreen(
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
                         Icon(

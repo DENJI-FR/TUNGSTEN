@@ -11,16 +11,6 @@ object QuickSettingsHelper {
 
     fun isPinSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-    fun requestPinFirewallTile(context: Context, onResult: (String) -> Unit) {
-        requestPinTile(
-            context = context,
-            serviceClass = TungstenFirewallTileService::class.java,
-            label = context.getString(R.string.qs_firewall_label),
-            iconRes = R.drawable.ic_qs_shield,
-            onResult = onResult
-        )
-    }
-
     fun requestPinStatsTile(context: Context, onResult: (String) -> Unit) {
         requestPinTile(
             context = context,
@@ -39,7 +29,7 @@ object QuickSettingsHelper {
         onResult: (String) -> Unit
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            onResult("Pull down Quick Settings → tap Edit (pencil) → drag \"$label\" into your tiles.")
+            onResult("Pull down Quick Settings → tap Edit → drag \"$label\" into your tiles.")
             return
         }
         try {
@@ -56,11 +46,11 @@ object QuickSettingsHelper {
             ) { resultCode ->
                 val msg = when (resultCode) {
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
-                        "Added \"$label\" to Quick Settings!"
+                        "Added \"$label\" to Quick Settings."
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
                         "\"$label\" is already in Quick Settings."
                     else ->
-                        "Dismissed. You can still add \"$label\" from Quick Settings → Edit."
+                        "Dismissed. Add \"$label\" from Quick Settings → Edit."
                 }
                 onResult(msg)
             }

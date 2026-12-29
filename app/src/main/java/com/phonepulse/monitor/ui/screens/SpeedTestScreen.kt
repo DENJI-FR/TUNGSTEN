@@ -128,20 +128,42 @@ fun SpeedTestScreen(
                     badgeText = live.phase.label,
                     badgeColor = gaugeAccent
                 ) {
-                    SpeedometerArcGauge(
-                        speedMbps = displayMbps,
-                        unit = cfg.unit,
-                        accentColor = gaugeAccent,
-                        subtitle = "${cfg.serverPreset.displayName} • ${cfg.parallelThreads} streams"
-                    )
+                    val appearance = com.phonepulse.monitor.ui.theme.LocalAppearance.current
+                    val isNothing = appearance.designStyle == com.phonepulse.monitor.ui.theme.AppDesignStyle.NOTHING_STYLE
+                    val primaryGaugeAccent = if (isNothing && live.phase == SpeedTestPhase.IDLE) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        gaugeAccent
+                    }
 
-                    if (live.isRunning) {
-                        LinearProgressIndicator(
-                            progress = { live.progress.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = gaugeAccent,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    if (isNothing) {
+                        com.phonepulse.monitor.ui.components.NothingDotArcGauge(
+                            speedMbps = displayMbps,
+                            unit = cfg.unit,
+                            accentColor = primaryGaugeAccent,
+                            subtitle = "${cfg.serverPreset.displayName} • ${cfg.parallelThreads} streams"
                         )
+                        if (live.isRunning) {
+                            com.phonepulse.monitor.ui.components.NothingDotBar(
+                                ratio = live.progress.coerceIn(0f, 1f),
+                                activeColor = primaryGaugeAccent
+                            )
+                        }
+                    } else {
+                        SpeedometerArcGauge(
+                            speedMbps = displayMbps,
+                            unit = cfg.unit,
+                            accentColor = gaugeAccent,
+                            subtitle = "${cfg.serverPreset.displayName} • ${cfg.parallelThreads} streams"
+                        )
+                        if (live.isRunning) {
+                            LinearProgressIndicator(
+                                progress = { live.progress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = gaugeAccent,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        }
                     }
 
                     if (!live.errorMessage.isNullOrBlank()) {
@@ -161,8 +183,20 @@ fun SpeedTestScreen(
                             shape = RoundedCornerShape(999.dp),
                             modifier = Modifier.weight(1.3f),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (live.isRunning) PulseColors.CoralCrit else MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = if (live.isRunning) Color.White else MaterialTheme.colorScheme.onPrimaryContainer
+                                containerColor = if (live.isRunning) {
+                                    PulseColors.CoralCrit
+                                } else if (isNothing) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                                contentColor = if (live.isRunning) {
+                                    Color.White
+                                } else if (isNothing) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                }
                             )
                         ) {
                             Icon(

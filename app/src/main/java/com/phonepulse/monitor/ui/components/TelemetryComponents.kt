@@ -146,6 +146,16 @@ fun FluidPulseEmblem(
     modifier: Modifier = Modifier
 ) {
     val appearance = LocalAppearance.current
+    if (appearance.designStyle == AppDesignStyle.NOTHING_STYLE) {
+        NothingGlyphRing(
+            loadRatio = loadRatio,
+            isActive = isActive,
+            isBurstRunning = isBurstRunning,
+            onTap = onTap,
+            modifier = modifier
+        )
+        return
+    }
     val shouldAnimate = isActive && appearance.motionSpeed != MotionSpeed.REDUCED
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
@@ -281,7 +291,7 @@ fun TelemetrySectionCard(
     val shapeRadius = appearance.cornerStyle.radiusDp.dp
     val surfaceAlpha = when (appearance.designStyle) {
         AppDesignStyle.LIQUID_GLASS -> (1f - (appearance.translucencyPercent / 100f) * 0.42f).coerceIn(0.55f, 1f)
-        AppDesignStyle.NOTHING_STYLE -> (1f - (appearance.translucencyPercent / 100f) * 0.25f).coerceIn(0.75f, 1f)
+        AppDesignStyle.NOTHING_STYLE -> 1f
         AppDesignStyle.MATERIAL_3 -> (1f - (appearance.translucencyPercent / 100f) * 0.15f).coerceIn(0.85f, 1f)
     }
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -298,7 +308,7 @@ fun TelemetrySectionCard(
                     )
                 )
             )
-            AppDesignStyle.NOTHING_STYLE -> BorderStroke(1.dp, outlineColor.copy(alpha = 0.85f))
+            AppDesignStyle.NOTHING_STYLE -> BorderStroke(1.dp, outlineColor)
             AppDesignStyle.MATERIAL_3 -> BorderStroke(1.dp, outlineColor.copy(alpha = 0.45f))
         }
     }
@@ -417,13 +427,18 @@ fun HealthStatusBanner(
         HealthSeverity.CRITICAL -> "CRITICAL"
     }
 
-    val radius = LocalAppearance.current.cornerStyle.radiusDp.dp
+    val appearance = LocalAppearance.current
+    val radius = appearance.cornerStyle.radiusDp.dp
+    val isNothing = appearance.designStyle == AppDesignStyle.NOTHING_STYLE
 
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(radius),
-        color = color.copy(alpha = 0.10f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.28f))
+        color = if (isNothing) MaterialTheme.colorScheme.surface else color.copy(alpha = 0.10f),
+        border = BorderStroke(
+            1.dp,
+            if (isNothing) MaterialTheme.colorScheme.outline else color.copy(alpha = 0.28f)
+        )
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -449,10 +464,10 @@ fun HealthStatusBanner(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "SYSTEM STATUS • $label",
+                    text = if (isNothing) "STATUS • $label" else "SYSTEM STATUS • $label",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
+                        letterSpacing = 1.0.sp
                     ),
                     color = color
                 )
@@ -472,6 +487,10 @@ fun UsageProgressBar(
     color: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier
 ) {
+    if (LocalAppearance.current.designStyle == AppDesignStyle.NOTHING_STYLE) {
+        NothingDotBar(ratio = ratio, activeColor = color, modifier = modifier)
+        return
+    }
     val animatedRatio by animateFloatAsState(
         targetValue = ratio.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 250),
@@ -673,20 +692,20 @@ fun SparklineMetricCard(
 
     val surfaceAlpha = when (appearance.designStyle) {
         AppDesignStyle.LIQUID_GLASS -> (1f - (appearance.translucencyPercent / 100f) * 0.42f).coerceIn(0.55f, 1f)
-        AppDesignStyle.NOTHING_STYLE -> (1f - (appearance.translucencyPercent / 100f) * 0.25f).coerceIn(0.75f, 1f)
+        AppDesignStyle.NOTHING_STYLE -> 1f
         AppDesignStyle.MATERIAL_3 -> (1f - (appearance.translucencyPercent / 100f) * 0.15f).coerceIn(0.85f, 1f)
     }
     val outlineColor = MaterialTheme.colorScheme.outline
     val borderStroke = remember(appearance.designStyle, outlineColor) {
-        if (appearance.designStyle == AppDesignStyle.LIQUID_GLASS) {
-            BorderStroke(
+        when (appearance.designStyle) {
+            AppDesignStyle.LIQUID_GLASS -> BorderStroke(
                 1.dp,
                 Brush.linearGradient(
                     colors = listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f))
                 )
             )
-        } else {
-            BorderStroke(1.dp, outlineColor.copy(alpha = 0.65f))
+            AppDesignStyle.NOTHING_STYLE -> BorderStroke(1.dp, outlineColor)
+            AppDesignStyle.MATERIAL_3 -> BorderStroke(1.dp, outlineColor.copy(alpha = 0.55f))
         }
     }
 
@@ -1063,38 +1082,39 @@ fun FloatingPillBottomBar(
     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
     val dockAlpha = when (appearance.designStyle) {
         AppDesignStyle.LIQUID_GLASS -> (1f - (appearance.translucencyPercent / 100f) * 0.35f).coerceIn(0.65f, 0.98f)
-        AppDesignStyle.NOTHING_STYLE -> 0.96f
+        AppDesignStyle.NOTHING_STYLE -> 0.98f
         AppDesignStyle.MATERIAL_3 -> 0.98f
     }
+    val isNothing = appearance.designStyle == AppDesignStyle.NOTHING_STYLE
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = if (isNothing) 18.dp else 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             shape = RoundedCornerShape(999.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = dockAlpha),
-            tonalElevation = 8.dp,
-            shadowElevation = 12.dp,
+            tonalElevation = if (isNothing) 0.dp else 8.dp,
+            shadowElevation = if (isNothing) 2.dp else 12.dp,
             border = BorderStroke(
                 1.dp,
-                if (appearance.designStyle == AppDesignStyle.LIQUID_GLASS) {
-                    Color.White.copy(alpha = 0.16f)
-                } else {
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+                when (appearance.designStyle) {
+                    AppDesignStyle.LIQUID_GLASS -> Color.White.copy(alpha = 0.16f)
+                    AppDesignStyle.NOTHING_STYLE -> MaterialTheme.colorScheme.outline
+                    AppDesignStyle.MATERIAL_3 -> MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
                 }
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(62.dp)
+                .height(60.dp)
         ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(5.dp)
+                    .padding(4.dp)
             ) {
                 val pillWidth = maxWidth / tabs.size.coerceAtLeast(1)
                 val indicatorOffset by animateDpAsState(
@@ -1113,14 +1133,20 @@ fun FloatingPillBottomBar(
                         .width(pillWidth)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f))
+                        .background(
+                            if (isNothing) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f)
+                            }
+                        )
                 )
 
                 Row(modifier = Modifier.fillMaxSize()) {
                     tabs.forEach { tab ->
                         val isSelected = tab == selectedTab
                         val contentColor = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                            if (isNothing) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         }

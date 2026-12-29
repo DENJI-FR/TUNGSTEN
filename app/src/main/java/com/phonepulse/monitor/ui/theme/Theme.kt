@@ -38,9 +38,9 @@ object PulseColors {
     val DarkSubtle = Color(0xFF94A3B8)
 
     val NothingBg = Color(0xFF000000)
-    val NothingSurface = Color(0xFF0B0C0E)
-    val NothingSurfaceVariant = Color(0xFF16181C)
-    val NothingOutline = Color(0xFF2A2D34)
+    val NothingSurface = Color(0xFF0B0B0D)
+    val NothingSurfaceVariant = Color(0xFF141418)
+    val NothingOutline = Color(0xFF232329)
 
     val LightBg = Color(0xFFF4F7FB)
     val LightSurface = Color(0xFFFFFFFF)
@@ -87,7 +87,7 @@ fun PhonePulseTheme(
         appearance.resolvedSecondaryColor()
     }
     val onAccent = remember(accent) {
-        if (accent.luminance() > 0.52f) Color(0xFF090D12) else Color.White
+        if (accent.luminance() > 0.56f) Color(0xFF090D12) else Color.White
     }
     val isNothing = appearance.designStyle == AppDesignStyle.NOTHING_STYLE
     val isLight = !darkTheme && appearance.designStyle == AppDesignStyle.MATERIAL_3
@@ -118,16 +118,16 @@ fun PhonePulseTheme(
         isNothing -> darkColorScheme(
             primary = accent,
             onPrimary = onAccent,
-            primaryContainer = accent.copy(alpha = 0.22f),
-            onPrimaryContainer = Color.White,
+            primaryContainer = accent,
+            onPrimaryContainer = onAccent,
             secondary = secondary,
-            onSecondary = Color.Black,
+            onSecondary = Color.White,
             background = PulseColors.NothingBg,
-            onBackground = PulseColors.DarkText,
+            onBackground = Color(0xFFFAFAFC),
             surface = PulseColors.NothingSurface,
-            onSurface = PulseColors.DarkText,
+            onSurface = Color(0xFFFAFAFC),
             surfaceVariant = PulseColors.NothingSurfaceVariant,
-            onSurfaceVariant = PulseColors.DarkSubtle,
+            onSurfaceVariant = Color(0xFF8E8E93),
             outline = PulseColors.NothingOutline,
             error = PulseColors.CoralCrit
         )
@@ -158,15 +158,15 @@ fun PhonePulseTheme(
     val typography = Typography(
         titleLarge = TextStyle(
             fontFamily = titleFont,
-            fontSize = 22.sp,
+            fontSize = 21.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = if (titleFont == FontFamily.Monospace) 0.4.sp else (-0.4).sp
+            letterSpacing = if (isNothing) 0.8.sp else (-0.3).sp
         ),
         titleMedium = TextStyle(
             fontFamily = titleFont,
-            fontSize = appearance.tileSize.cardPaddingDp.coerceIn(15, 18).sp,
+            fontSize = if (isNothing) 12.sp else appearance.tileSize.cardPaddingDp.coerceIn(15, 18).sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = if (titleFont == FontFamily.Monospace) 0.3.sp else (-0.1).sp
+            letterSpacing = if (isNothing) 1.3.sp else (-0.1).sp
         ),
         bodyMedium = TextStyle(
             fontSize = 14.sp,
@@ -174,14 +174,15 @@ fun PhonePulseTheme(
         ),
         labelMedium = TextStyle(
             fontFamily = titleFont,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
-            letterSpacing = 0.25.sp
+            letterSpacing = if (isNothing) 0.8.sp else 0.25.sp
         ),
         labelSmall = TextStyle(
-            fontSize = 11.sp,
+            fontFamily = if (isNothing) FontFamily.Monospace else FontFamily.Default,
+            fontSize = 10.5.sp,
             fontWeight = FontWeight.Medium,
-            letterSpacing = 0.3.sp
+            letterSpacing = if (isNothing) 0.5.sp else 0.2.sp
         )
     )
 

@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,11 +50,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.phonepulse.monitor.ui.components.DotMatrixText
 import com.phonepulse.monitor.ui.components.FloatingPillBottomBar
 import com.phonepulse.monitor.ui.components.StatusBadge
 import com.phonepulse.monitor.ui.components.TungstenElementLabDialog
 import com.phonepulse.monitor.ui.screens.DeviceHubScreen
-import com.phonepulse.monitor.ui.screens.FirewallScreen
 import com.phonepulse.monitor.ui.screens.OverviewScreen
 import com.phonepulse.monitor.ui.screens.SettingsScreen
 import com.phonepulse.monitor.ui.screens.SpeedTestScreen
@@ -81,25 +81,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        telemetryViewModel.refreshPrivateDnsStatus()
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShortcutIntent(intent)
     }
 
     private fun handleShortcutIntent(intent: Intent?) {
-        when (intent?.action) {
-            ACTION_OPEN_FIREWALL -> telemetryViewModel.selectTab(MonitorTab.FIREWALL)
-            ACTION_OPEN_SPEEDTEST -> telemetryViewModel.selectTab(MonitorTab.SPEEDTEST)
+        if (intent?.action == ACTION_OPEN_SPEEDTEST) {
+            telemetryViewModel.selectTab(MonitorTab.SPEEDTEST)
         }
     }
 
     companion object {
-        const val ACTION_OPEN_FIREWALL = "com.phonepulse.monitor.ACTION_OPEN_FIREWALL"
         const val ACTION_OPEN_SPEEDTEST = "com.phonepulse.monitor.ACTION_OPEN_SPEEDTEST"
     }
 }
@@ -145,18 +138,28 @@ fun TungstenApp(
                     title = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = ::handleSecretTap
                             )
                         ) {
-                            Text(
-                                text = if (appearance.designStyle == AppDesignStyle.NOTHING_STYLE) "TUNGSTEN" else "Tungsten",
-                                fontWeight = FontWeight.Bold
-                            )
+                            if (appearance.designStyle == AppDesignStyle.NOTHING_STYLE) {
+                                DotMatrixText(
+                                    text = "TUNGSTEN",
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    dotSize = 2.4.dp,
+                                    dotGap = 1.0.dp
+                                )
+                            } else {
+                                Text(
+                                    text = "Tungsten",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             if (secretTapCount in 2..4) {
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 StatusBadge(
                                     text = "${5 - secretTapCount} to 74W",
                                     color = Color(0xFFFFB454)
@@ -165,27 +168,18 @@ fun TungstenApp(
                         }
                     },
                     actions = {
-                        val liveVpn = uiState.firewallLiveStatus
-                        if (liveVpn.isRunning) {
-                            val label = if (liveVpn.activeProfileName != null) "VPN ON" else "SHIELD ON"
-                            StatusBadge(
-                                text = label,
-                                color = PulseColors.EmeraldOk,
-                                modifier = Modifier.padding(end = 6.dp)
-                            )
-                        }
                         StatusBadge(
                             text = if (uiState.samplingInterval.millis > 0L) {
-                                uiState.samplingInterval.label
+                                "LIVE • ${uiState.samplingInterval.label}"
                             } else {
                                 "PAUSED"
                             },
                             color = if (uiState.samplingInterval.millis > 0L) {
-                                PulseColors.EmeraldOk
+                                MaterialTheme.colorScheme.primary
                             } else {
                                 PulseColors.AmberWarn
                             },
-                            modifier = Modifier.padding(end = 12.dp)
+                            modifier = Modifier.padding(end = 14.dp)
                         )
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -267,27 +261,6 @@ fun TungstenApp(
                             onStopTest = viewModel::stopSpeedTest,
                             onClearHistory = viewModel::clearSpeedTestHistory
                         )
-                        MonitorTab.FIREWALL -> FirewallScreen(
-                            uiState = uiState,
-                            onSetUnifiedMode = viewModel::setUnifiedVpnMode,
-                            onSelectVpnProfile = viewModel::selectVpnProfile,
-                            onDeleteVpnProfile = viewModel::deleteVpnProfile,
-                            onToggleFailover = viewModel::toggleProfileFailover,
-                            onSaveFailover = viewModel::updateProfileFailoverEndpoint,
-                            onImportConfText = viewModel::importWireGuardConfText,
-                            onImportConfBytes = viewModel::importWireGuardFileBytes,
-                            onVerifyConnection = viewModel::verifyTunnelConnection,
-                            onRefreshPrivateDns = viewModel::refreshPrivateDnsStatus,
-                            onUpdateConfig = viewModel::updateFirewallConfig,
-                            onSetPerAppRule = viewModel::setPerAppRule,
-                            onSearchChange = viewModel::setFirewallAppSearch,
-                            onShowSystemAppsChange = viewModel::setFirewallShowSystemApps,
-                            onShowSelectedOnlyChange = viewModel::setFirewallShowSelectedOnly,
-                            onAddCustomDomain = viewModel::addCustomBlockedDomain,
-                            onRemoveCustomDomain = viewModel::removeCustomBlockedDomain,
-                            onClearLogs = viewModel::clearFirewallLogs,
-                            onRunSelfCheck = viewModel::runFirewallSelfCheck
-                        )
                         MonitorTab.SETTINGS -> SettingsScreen(
                             uiState = uiState,
                             onUpdateAppearance = viewModel::updateAppearance,
@@ -332,6 +305,5 @@ private fun tabIcon(tab: MonitorTab): ImageVector = when (tab) {
     MonitorTab.OVERVIEW -> Icons.Rounded.Dashboard
     MonitorTab.DEVICE -> Icons.Rounded.Devices
     MonitorTab.SPEEDTEST -> Icons.Rounded.Speed
-    MonitorTab.FIREWALL -> Icons.Rounded.Security
     MonitorTab.SETTINGS -> Icons.Rounded.Settings
 }
