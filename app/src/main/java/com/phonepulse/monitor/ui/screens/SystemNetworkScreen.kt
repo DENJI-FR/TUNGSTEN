@@ -75,13 +75,13 @@ fun SystemNetworkScreen(
                 ) {
                     SparklineChart(
                         values = snap.history.networkRxKbps,
-                        lineColor = PulseColors.TealAccent,
+                        lineColor = MaterialTheme.colorScheme.primary,
                         minValue = 0f,
                         modifier = Modifier.weight(1f)
                     )
                     SparklineChart(
                         values = snap.history.networkTxKbps,
-                        lineColor = PulseColors.CyanPrimary,
+                        lineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                         minValue = 0f,
                         modifier = Modifier.weight(1f)
                     )
@@ -93,7 +93,7 @@ fun SystemNetworkScreen(
                     "↓ ${TelemetryFormatters.formatBytes(net.totalSessionRxBytes)} / ↑ ${TelemetryFormatters.formatBytes(net.totalSessionTxBytes)}"
                 )
                 SpecRow("Internet Validated", if (net.isValidated) "Yes" else "No")
-                SpecRow("Metered / VPN", "${if (net.isMetered) "Metered" else "Unmetered"} • ${if (net.isVpnActive) "VPN On" else "No VPN"}")
+                SpecRow("Link Metering", if (net.isMetered) "Metered" else "Unmetered")
                 if (net.downstreamBandwidthKbps > 0 || net.upstreamBandwidthKbps > 0) {
                     SpecRow(
                         "Reported Link Capacity",

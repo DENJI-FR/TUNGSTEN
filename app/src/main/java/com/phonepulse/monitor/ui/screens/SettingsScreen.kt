@@ -67,7 +67,7 @@ import com.phonepulse.monitor.ui.theme.AppearanceConfig
 import com.phonepulse.monitor.ui.theme.CornerStyle
 import com.phonepulse.monitor.ui.theme.MotionSpeed
 import com.phonepulse.monitor.ui.theme.TileSizePreset
-import com.phonepulse.monitor.vpn.QuickSettingsHelper
+import com.phonepulse.monitor.tiles.QuickSettingsHelper
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)

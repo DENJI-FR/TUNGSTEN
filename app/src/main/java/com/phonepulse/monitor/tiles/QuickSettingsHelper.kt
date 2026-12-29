@@ -1,4 +1,4 @@
-package com.phonepulse.monitor.vpn
+package com.phonepulse.monitor.tiles
 
 import android.app.StatusBarManager
 import android.content.ComponentName

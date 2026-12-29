@@ -90,6 +90,13 @@ class AppearanceRepository(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(): AppearanceConfig {
+        val schemaVersion = prefs.getInt(KEY_SCHEMA_VERSION, 1)
+        if (schemaVersion < CURRENT_SCHEMA_VERSION) {
+            val migrated = AppearanceConfig()
+            save(migrated)
+            return migrated
+        }
+
         val style = runCatching {
             AppDesignStyle.valueOf(prefs.getString(KEY_STYLE, AppDesignStyle.NOTHING_STYLE.name) ?: "")
         }.getOrDefault(AppDesignStyle.NOTHING_STYLE)
@@ -129,6 +136,7 @@ class AppearanceRepository(context: Context) {
 
     fun save(config: AppearanceConfig) {
         val editor = prefs.edit()
+            .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
             .putString(KEY_STYLE, config.designStyle.name)
             .putString(KEY_ACCENT, config.accentColor.name)
             .putString(KEY_TILE_SIZE, config.tileSize.name)
@@ -148,6 +156,8 @@ class AppearanceRepository(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "tungsten_appearance"
+        private const val CURRENT_SCHEMA_VERSION = 2
+        private const val KEY_SCHEMA_VERSION = "schema_version"
         private const val KEY_STYLE = "design_style"
         private const val KEY_ACCENT = "accent_color"
         private const val KEY_CUSTOM_ARGB = "custom_argb"

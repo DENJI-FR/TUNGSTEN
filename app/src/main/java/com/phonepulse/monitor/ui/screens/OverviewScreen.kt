@@ -135,6 +135,9 @@ fun OverviewScreen(
 
         item {
             FluidEntrance(index = 2) {
+                val isNothing = uiState.appearance.designStyle == com.phonepulse.monitor.ui.theme.AppDesignStyle.NOTHING_STYLE
+                val primaryAccent = MaterialTheme.colorScheme.primary
+                val neutralLine = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -144,7 +147,7 @@ fun OverviewScreen(
                         primaryValue = TelemetryFormatters.formatPercent(cpuPercent),
                         subtitle = "${snap.cpu.coreCount} cores • App ${TelemetryFormatters.formatPercent(snap.cpu.appCpuUsagePercent)}",
                         values = snap.history.cpuLoadPercent,
-                        accentColor = PulseColors.CyanPrimary,
+                        accentColor = if (isNothing) primaryAccent else PulseColors.CyanPrimary,
                         minValue = 0f,
                         maxValue = 100f,
                         animatedNumericPercent = cpuPercent,
@@ -155,7 +158,7 @@ fun OverviewScreen(
                         primaryValue = TelemetryFormatters.formatPercent(snap.memory.ramUsagePercent),
                         subtitle = "${TelemetryFormatters.formatBytes(snap.memory.usedRamBytes)} / ${TelemetryFormatters.formatBytes(snap.memory.totalRamBytes)}",
                         values = snap.history.ramUsagePercent,
-                        accentColor = thresholdColor(snap.memory.ramUsagePercent),
+                        accentColor = if (isNothing && snap.memory.ramUsagePercent < 75f) neutralLine else thresholdColor(snap.memory.ramUsagePercent),
                         minValue = 0f,
                         maxValue = 100f,
                         animatedNumericPercent = snap.memory.ramUsagePercent,
@@ -167,6 +170,8 @@ fun OverviewScreen(
 
         item {
             FluidEntrance(index = 3) {
+                val isNothing = uiState.appearance.designStyle == com.phonepulse.monitor.ui.theme.AppDesignStyle.NOTHING_STYLE
+                val neutralLine = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -176,7 +181,11 @@ fun OverviewScreen(
                         primaryValue = "${snap.battery.levelPercent}% • ${TelemetryFormatters.formatTemperature(snap.battery.temperatureCelsius)}",
                         subtitle = "${snap.battery.statusLabel} (${snap.battery.plugTypeLabel})",
                         values = snap.history.batteryTempCelsius,
-                        accentColor = if (snap.battery.temperatureCelsius >= 40f) PulseColors.AmberWarn else PulseColors.EmeraldOk,
+                        accentColor = when {
+                            snap.battery.temperatureCelsius >= 40f -> PulseColors.AmberWarn
+                            isNothing -> MaterialTheme.colorScheme.primary
+                            else -> PulseColors.EmeraldOk
+                        },
                         minValue = 15f,
                         maxValue = 55f,
                         modifier = Modifier.weight(1f)
@@ -186,7 +195,7 @@ fun OverviewScreen(
                         primaryValue = TelemetryFormatters.formatBytesPerSec(snap.network.rxBytesPerSec),
                         subtitle = "${snap.network.transportType} • TX ${TelemetryFormatters.formatBytesPerSec(snap.network.txBytesPerSec)}",
                         values = snap.history.networkRxKbps,
-                        accentColor = PulseColors.TealAccent,
+                        accentColor = if (isNothing) neutralLine else PulseColors.TealAccent,
                         minValue = 0f,
                         modifier = Modifier.weight(1f)
                     )

@@ -67,7 +67,7 @@ fun HardwareScreen(
                 )
                 SparklineChart(
                     values = snap.history.cpuLoadPercent,
-                    lineColor = PulseColors.CyanPrimary,
+                    lineColor = MaterialTheme.colorScheme.primary,
                     minValue = 0f,
                     maxValue = 100f
                 )
