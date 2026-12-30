@@ -2,7 +2,7 @@
 
 **Tungsten** is an open-source, zero-root Android hardware/software telemetry monitor and customizable native internet speedtest designed with an ultra-clean **Nothing OS**-inspired monochrome, OLED-black, and dot-matrix aesthetic.
 
-[![Download Latest APK](https://img.shields.io/badge/Download-Tungsten%20v2.1.0%20APK-D71921?style=for-the-badge)](https://github.com/DENJI-FR/PhonePulse/raw/v2.1.0/releases/Tungsten-v2.1.0-debug.apk)
+[![Download Latest APK](https://img.shields.io/badge/Download-Tungsten%20v2.1.0%20APK-D71921?style=for-the-badge)](https://github.com/DENJI-FR/TUNGSTEN/raw/v2.1.0/releases/Tungsten-v2.1.0-debug.apk)
 
 ---
 
@@ -31,7 +31,7 @@
 
 ## Installation
 
-1. Download **[Tungsten-v2.1.0-debug.apk](https://github.com/DENJI-FR/PhonePulse/raw/v2.1.0/releases/Tungsten-v2.1.0-debug.apk)** on your Android phone (Android 8.0 / API 26+).
+1. Download **[Tungsten-v2.1.0-debug.apk](https://github.com/DENJI-FR/TUNGSTEN/raw/v2.1.0/releases/Tungsten-v2.1.0-debug.apk)** on your Android phone (Android 8.0 / API 26+).
 2. Open the APK and allow **Install unknown apps** if prompted.
 3. Or install via ADB:
    ```bash
