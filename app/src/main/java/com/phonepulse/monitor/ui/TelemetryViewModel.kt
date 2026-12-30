@@ -3,6 +3,8 @@ package com.phonepulse.monitor.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.phonepulse.monitor.battery.BatteryHealthEstimator
+import com.phonepulse.monitor.battery.BatteryHealthState
 import com.phonepulse.monitor.data.collector.SnapshotExporter
 import com.phonepulse.monitor.data.collector.TelemetryRepository
 import com.phonepulse.monitor.data.model.DeviceTelemetrySnapshot
@@ -44,6 +46,7 @@ enum class DeviceSubTab(val title: String) {
 
 data class TelemetryUiState(
     val snapshot: DeviceTelemetrySnapshot = DeviceTelemetrySnapshot(),
+    val batteryHealth: BatteryHealthState = BatteryHealthState(),
     val samplingInterval: SamplingInterval = SamplingInterval.NORMAL,
     val selectedTab: MonitorTab = MonitorTab.OVERVIEW,
     val selectedDeviceSubTab: DeviceSubTab = DeviceSubTab.HARDWARE,
@@ -65,6 +68,7 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
     private val repository = TelemetryRepository(appContext)
     private val speedTestEngine = SpeedTestEngine(appContext)
     private val appearanceRepository = AppearanceRepository(appContext)
+    private val batteryHealthEstimator = BatteryHealthEstimator(appContext)
 
     private val _uiState = MutableStateFlow(
         TelemetryUiState(
@@ -83,6 +87,12 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         restartPolling(SamplingInterval.NORMAL)
+        batteryHealthEstimator.start()
+        viewModelScope.launch {
+            batteryHealthEstimator.healthState.collect { health ->
+                _uiState.update { it.copy(batteryHealth = health) }
+            }
+        }
     }
 
     fun selectTab(tab: MonitorTab) {
@@ -193,8 +203,21 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun setManualDesignCapacity(mah: Int?) {
+        batteryHealthEstimator.setManualDesignCapacity(mah)
+    }
+
+    fun resetBatteryCalibration() {
+        batteryHealthEstimator.resetCalibration()
+    }
+
+    fun openDevicePowerTab() {
+        selectTab(MonitorTab.DEVICE)
+        selectDeviceSubTab(DeviceSubTab.POWER)
+    }
+
     fun exportSnapshotJson(): String {
-        return SnapshotExporter.toPrettyJson(_uiState.value.snapshot)
+        return SnapshotExporter.toPrettyJson(_uiState.value.snapshot, _uiState.value.batteryHealth)
     }
 
     // --- Speedtest actions ---
@@ -290,6 +313,7 @@ class TelemetryViewModel(application: Application) : AndroidViewModel(applicatio
 
     override fun onCleared() {
         super.onCleared()
+        batteryHealthEstimator.stop()
         pollingJob?.cancel()
         sensorJob?.cancel()
         cpuPulseJob?.cancel()

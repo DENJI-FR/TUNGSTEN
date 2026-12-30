@@ -245,14 +245,19 @@ fun TungstenApp(
                             onRefreshNow = viewModel::refreshNow,
                             onRunCpuPulse = viewModel::runCpuPulseProbe,
                             onExportReport = ::shareTelemetryReport,
-                            onEmblemSecretTap = ::handleSecretTap
+                            onEmblemSecretTap = ::handleSecretTap,
+                            onSetManualDesignCapacity = viewModel::setManualDesignCapacity,
+                            onResetBatteryCalibration = viewModel::resetBatteryCalibration,
+                            onOpenBatteryHealth = viewModel::openDevicePowerTab
                         )
                         MonitorTab.DEVICE -> DeviceHubScreen(
                             uiState = uiState,
                             onSelectSubTab = viewModel::selectDeviceSubTab,
                             onPermissionUpdated = viewModel::refreshNow,
                             onToggleLiveSensors = viewModel::setLiveSensorsEnabled,
-                            onSensorSearchChange = viewModel::setSensorSearchQuery
+                            onSensorSearchChange = viewModel::setSensorSearchQuery,
+                            onSetManualDesignCapacity = viewModel::setManualDesignCapacity,
+                            onResetBatteryCalibration = viewModel::resetBatteryCalibration
                         )
                         MonitorTab.SPEEDTEST -> SpeedTestScreen(
                             uiState = uiState,

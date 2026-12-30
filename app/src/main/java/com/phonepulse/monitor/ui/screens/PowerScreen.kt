@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.phonepulse.monitor.data.model.TelemetryFormatters
 import com.phonepulse.monitor.ui.TelemetryUiState
+import com.phonepulse.monitor.ui.components.BatteryHealthCard
 import com.phonepulse.monitor.ui.components.SparklineChart
 import com.phonepulse.monitor.ui.components.SpecRow
 import com.phonepulse.monitor.ui.components.TelemetrySectionCard
@@ -24,6 +25,8 @@ import java.util.Locale
 @Composable
 fun PowerScreen(
     uiState: TelemetryUiState,
+    onSetManualDesignCapacity: (Int?) -> Unit,
+    onResetCalibration: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val snap = uiState.snapshot
@@ -41,6 +44,15 @@ fun PowerScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            BatteryHealthCard(
+                state = uiState.batteryHealth,
+                onSetManualDesignCapacity = onSetManualDesignCapacity,
+                onResetCalibration = onResetCalibration,
+                compact = false
+            )
+        }
+
         item {
             TelemetrySectionCard(
                 title = "Battery Telemetry",

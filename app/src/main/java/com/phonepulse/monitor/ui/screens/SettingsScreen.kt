@@ -449,7 +449,7 @@ fun SettingsScreen(
                     ) {
                         SpecRow(
                             "Build (tap 3× for Wolfram Lab)",
-                            "Tungsten v2.1.0 • 3,422 °C",
+                            "Tungsten v2.2.0 • 3,422 °C",
                             showDivider = false
                         )
                     }

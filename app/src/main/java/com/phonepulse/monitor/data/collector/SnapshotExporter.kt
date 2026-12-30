@@ -1,10 +1,14 @@
 package com.phonepulse.monitor.data.collector
 
+import com.phonepulse.monitor.battery.BatteryHealthState
 import com.phonepulse.monitor.data.model.DeviceTelemetrySnapshot
 
 object SnapshotExporter {
 
-    fun toPrettyJson(snapshot: DeviceTelemetrySnapshot): String {
+    fun toPrettyJson(
+        snapshot: DeviceTelemetrySnapshot,
+        batteryHealth: BatteryHealthState? = null
+    ): String {
         val sb = StringBuilder()
         sb.append("{\n")
         field(sb, 1, "timestampMillis", snapshot.timestampMillis, trailingComma = true)
@@ -68,7 +72,14 @@ object SnapshotExporter {
             field(sb, 2, "voltageMillivolts", snapshot.battery.voltageMillivolts, true)
             field(sb, 2, "currentNowMicroAmps", snapshot.battery.currentNowMicroAmps, true)
             field(sb, 2, "estimatedPowerWatts", snapshot.battery.estimatedPowerWatts, true)
-            field(sb, 2, "cycleCount", snapshot.battery.cycleCount, false)
+            field(sb, 2, "cycleCount", batteryHealth?.cycleCount ?: snapshot.battery.cycleCount, batteryHealth != null)
+            if (batteryHealth != null) {
+                field(sb, 2, "estimatedHealthPercent", batteryHealth.healthPercent, true)
+                field(sb, 2, "measuredCapacityMah", batteryHealth.measuredCapacityMah, true)
+                field(sb, 2, "designCapacityMah", batteryHealth.designCapacityMah, true)
+                field(sb, 2, "healthConfidence", batteryHealth.confidenceLabel, true)
+                field(sb, 2, "healthStatusTier", batteryHealth.statusTierLabel, false)
+            }
         }
 
         obj(sb, 1, "thermal", trailingComma = true) {

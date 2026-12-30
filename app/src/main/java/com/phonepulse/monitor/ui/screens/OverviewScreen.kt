@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.phonepulse.monitor.data.model.SamplingInterval
 import com.phonepulse.monitor.data.model.TelemetryFormatters
 import com.phonepulse.monitor.ui.TelemetryUiState
+import com.phonepulse.monitor.ui.components.BatteryHealthCard
 import com.phonepulse.monitor.ui.components.FluidEntrance
 import com.phonepulse.monitor.ui.components.FluidPulseEmblem
 import com.phonepulse.monitor.ui.components.HealthStatusBanner
@@ -73,6 +74,9 @@ fun OverviewScreen(
     onRunCpuPulse: () -> Unit,
     onExportReport: () -> Unit,
     onEmblemSecretTap: () -> Unit = {},
+    onSetManualDesignCapacity: (Int?) -> Unit = {},
+    onResetBatteryCalibration: () -> Unit = {},
+    onOpenBatteryHealth: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val snap = uiState.snapshot
@@ -205,6 +209,18 @@ fun OverviewScreen(
 
         item {
             FluidEntrance(index = 4) {
+                BatteryHealthCard(
+                    state = uiState.batteryHealth,
+                    onSetManualDesignCapacity = onSetManualDesignCapacity,
+                    onResetCalibration = onResetBatteryCalibration,
+                    compact = true,
+                    onCardClick = onOpenBatteryHealth
+                )
+            }
+        }
+
+        item {
+            FluidEntrance(index = 5) {
                 TelemetrySectionCard(
                     title = "Sampling & Diagnostics",
                     icon = Icons.Rounded.Speed,
@@ -292,7 +308,7 @@ fun OverviewScreen(
         }
 
         item {
-            FluidEntrance(index = 5) {
+            FluidEntrance(index = 6) {
                 TelemetrySectionCard(
                     title = "Device & Storage Snapshot",
                     icon = Icons.Rounded.Storage,

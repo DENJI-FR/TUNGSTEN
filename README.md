@@ -2,13 +2,14 @@
 
 **Tungsten** is an open-source, zero-root Android hardware/software telemetry monitor and customizable native internet speedtest designed with an ultra-clean **Nothing OS**-inspired monochrome, OLED-black, and dot-matrix aesthetic.
 
-[![Download Latest APK](https://img.shields.io/badge/Download-Tungsten%20v2.1.0%20APK-D71921?style=for-the-badge)](https://github.com/DENJI-FR/TUNGSTEN/raw/v2.1.0/releases/Tungsten-v2.1.0-debug.apk)
+[![Download Latest APK](https://img.shields.io/badge/Download-Tungsten%20v2.2.0%20APK-D71921?style=for-the-badge)](https://github.com/DENJI-FR/TUNGSTEN/raw/v2.2.0/releases/Tungsten-v2.2.0-debug.apk)
 
 ---
 
 ## Core Features
 
 ### 1. Real-Time Hardware & Software Telemetry (`Overview` + `Device` Hub)
+- **Multi-Source Battery Health & Capacity (`BatteryHealthEstimator`)**: Reads `PowerProfile` / sysfs `charge_full_design` (with persistent DataStore manual mAh override), prioritizes Tier 1 sysfs `charge_full` / full-charge `CHARGE_COUNTER` / `EXTRA_CYCLE_COUNT`, and falls back to event-driven `ACTION_BATTERY_CHANGED` clean-session calibration with outlier-filtered weighted median aggregation and confidence indicators (`Exact (System)`, `High Confidence`, `Calibrating`).
 - **Processor & SoC**: Live CPU utilization (`/proc/stat` + scaling fallback), SoC model, ABI & 64-bit status, per-core frequencies & governors, and an on-demand 2.5s multi-threaded **CPU Burst Probe**.
 - **Memory & Storage**: Physical RAM usage, low-RAM thresholds, JVM/native heap allocation, kernel cache/swap, and mounted `StatFs` partitions with LED dot-bar meters.
 - **Display & GPU**: OpenGL ES GPU renderer/vendor/version probe (`EGL14`/`GLES20`), screen resolution, DPI, refresh rates, HDR capabilities, and wide color gamut status.
@@ -31,15 +32,15 @@
 
 ## Installation
 
-1. Download **[Tungsten-v2.1.0-debug.apk](https://github.com/DENJI-FR/TUNGSTEN/raw/v2.1.0/releases/Tungsten-v2.1.0-debug.apk)** on your Android phone (Android 8.0 / API 26+).
+1. Download **[Tungsten-v2.2.0-debug.apk](https://github.com/DENJI-FR/TUNGSTEN/raw/v2.2.0/releases/Tungsten-v2.2.0-debug.apk)** on your Android phone (Android 8.0 / API 26+).
 2. Open the APK and allow **Install unknown apps** if prompted.
 3. Or install via ADB:
    ```bash
-   adb install Tungsten-v2.1.0-debug.apk
+   adb install Tungsten-v2.2.0-debug.apk
    ```
 
 ## Build from Source
 
 ```bash
-gradle lintDebug testDebugUnitTest assembleDebug
+./gradlew lintDebug testDebugUnitTest assembleDebug
 ```

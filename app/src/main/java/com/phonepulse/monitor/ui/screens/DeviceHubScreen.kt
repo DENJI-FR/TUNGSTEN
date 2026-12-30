@@ -48,6 +48,8 @@ fun DeviceHubScreen(
     onPermissionUpdated: () -> Unit,
     onToggleLiveSensors: (Boolean) -> Unit,
     onSensorSearchChange: (String) -> Unit,
+    onSetManualDesignCapacity: (Int?) -> Unit,
+    onResetBatteryCalibration: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tabs = DeviceSubTab.entries
@@ -144,7 +146,11 @@ fun DeviceHubScreen(
         ) { subTab ->
             when (subTab) {
                 DeviceSubTab.HARDWARE -> HardwareScreen(uiState = uiState)
-                DeviceSubTab.POWER -> PowerScreen(uiState = uiState)
+                DeviceSubTab.POWER -> PowerScreen(
+                    uiState = uiState,
+                    onSetManualDesignCapacity = onSetManualDesignCapacity,
+                    onResetCalibration = onResetBatteryCalibration
+                )
                 DeviceSubTab.SYSTEM -> SystemNetworkScreen(
                     uiState = uiState,
                     onPermissionUpdated = onPermissionUpdated
