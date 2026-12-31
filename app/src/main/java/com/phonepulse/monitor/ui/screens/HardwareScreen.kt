@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.phonepulse.monitor.data.model.TelemetryFormatters
+import com.phonepulse.monitor.ui.CacheCleanerCard
 import com.phonepulse.monitor.ui.TelemetryUiState
 import com.phonepulse.monitor.ui.components.SparklineChart
 import com.phonepulse.monitor.ui.components.SpecRow
@@ -30,6 +31,16 @@ import com.phonepulse.monitor.ui.theme.PulseColors
 @Composable
 fun HardwareScreen(
     uiState: TelemetryUiState,
+    onGrantUsageAccess: () -> Unit = {},
+    onRescanCaches: () -> Unit = {},
+    onClearAllCachesShizuku: () -> Unit = {},
+    onStartGuidedClear: () -> Unit = {},
+    onAdvanceGuidedClear: () -> Unit = {},
+    onFinishGuidedClear: () -> Unit = {},
+    onCancelGuidedClear: () -> Unit = {},
+    onRequestShizukuPermission: () -> Unit = {},
+    onOpenShizukuApp: () -> Unit = {},
+    onOpenCacheSheet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val snap = uiState.snapshot
@@ -193,6 +204,23 @@ fun HardwareScreen(
                     }
                 }
             }
+        }
+
+        item {
+            CacheCleanerCard(
+                state = uiState.cacheState,
+                onGrantUsageAccess = onGrantUsageAccess,
+                onRescan = onRescanCaches,
+                onClearAllShizuku = onClearAllCachesShizuku,
+                onStartGuidedSequential = onStartGuidedClear,
+                onAdvanceGuidedClear = onAdvanceGuidedClear,
+                onFinishGuidedClear = onFinishGuidedClear,
+                onCancelGuidedClear = onCancelGuidedClear,
+                onRequestShizukuPermission = onRequestShizukuPermission,
+                onOpenShizukuApp = onOpenShizukuApp,
+                onOpenSheet = onOpenCacheSheet,
+                compact = false
+            )
         }
 
         item {

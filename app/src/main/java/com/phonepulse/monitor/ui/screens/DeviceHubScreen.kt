@@ -50,6 +50,16 @@ fun DeviceHubScreen(
     onSensorSearchChange: (String) -> Unit,
     onSetManualDesignCapacity: (Int?) -> Unit,
     onResetBatteryCalibration: () -> Unit,
+    onGrantUsageAccess: () -> Unit = {},
+    onRescanCaches: () -> Unit = {},
+    onClearAllCachesShizuku: () -> Unit = {},
+    onStartGuidedClear: () -> Unit = {},
+    onAdvanceGuidedClear: () -> Unit = {},
+    onFinishGuidedClear: () -> Unit = {},
+    onCancelGuidedClear: () -> Unit = {},
+    onRequestShizukuPermission: () -> Unit = {},
+    onOpenShizukuApp: () -> Unit = {},
+    onOpenCacheSheet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tabs = DeviceSubTab.entries
@@ -145,7 +155,19 @@ fun DeviceHubScreen(
             modifier = Modifier.weight(1f)
         ) { subTab ->
             when (subTab) {
-                DeviceSubTab.HARDWARE -> HardwareScreen(uiState = uiState)
+                DeviceSubTab.HARDWARE -> HardwareScreen(
+                    uiState = uiState,
+                    onGrantUsageAccess = onGrantUsageAccess,
+                    onRescanCaches = onRescanCaches,
+                    onClearAllCachesShizuku = onClearAllCachesShizuku,
+                    onStartGuidedClear = onStartGuidedClear,
+                    onAdvanceGuidedClear = onAdvanceGuidedClear,
+                    onFinishGuidedClear = onFinishGuidedClear,
+                    onCancelGuidedClear = onCancelGuidedClear,
+                    onRequestShizukuPermission = onRequestShizukuPermission,
+                    onOpenShizukuApp = onOpenShizukuApp,
+                    onOpenCacheSheet = onOpenCacheSheet
+                )
                 DeviceSubTab.POWER -> PowerScreen(
                     uiState = uiState,
                     onSetManualDesignCapacity = onSetManualDesignCapacity,

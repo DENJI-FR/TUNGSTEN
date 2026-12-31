@@ -86,6 +86,11 @@ class MainActivity : ComponentActivity() {
         handleShortcutIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        telemetryViewModel.refreshCacheOnResumeOrStart()
+    }
+
     private fun handleShortcutIntent(intent: Intent?) {
         if (intent?.action == ACTION_OPEN_SPEEDTEST) {
             telemetryViewModel.selectTab(MonitorTab.SPEEDTEST)
@@ -108,6 +113,7 @@ fun TungstenApp(
 
     var secretTapCount by remember { mutableIntStateOf(0) }
     var showWolframLab by remember { mutableStateOf(false) }
+    var showCacheSheet by remember { mutableStateOf(false) }
 
     fun handleSecretTap() {
         secretTapCount++
@@ -248,7 +254,17 @@ fun TungstenApp(
                             onEmblemSecretTap = ::handleSecretTap,
                             onSetManualDesignCapacity = viewModel::setManualDesignCapacity,
                             onResetBatteryCalibration = viewModel::resetBatteryCalibration,
-                            onOpenBatteryHealth = viewModel::openDevicePowerTab
+                            onOpenBatteryHealth = viewModel::openDevicePowerTab,
+                            onGrantUsageAccess = viewModel::grantUsageAccess,
+                            onRescanCaches = viewModel::scanAppCaches,
+                            onClearAllCachesShizuku = viewModel::clearAllCachesWithShizuku,
+                            onStartGuidedClear = viewModel::startGuidedSequentialClear,
+                            onAdvanceGuidedClear = viewModel::advanceGuidedClear,
+                            onFinishGuidedClear = viewModel::finishGuidedClear,
+                            onCancelGuidedClear = viewModel::cancelGuidedClear,
+                            onRequestShizukuPermission = viewModel::requestShizukuPermission,
+                            onOpenShizukuApp = viewModel::openShizukuApp,
+                            onOpenCacheSheet = { showCacheSheet = true }
                         )
                         MonitorTab.DEVICE -> DeviceHubScreen(
                             uiState = uiState,
@@ -257,7 +273,17 @@ fun TungstenApp(
                             onToggleLiveSensors = viewModel::setLiveSensorsEnabled,
                             onSensorSearchChange = viewModel::setSensorSearchQuery,
                             onSetManualDesignCapacity = viewModel::setManualDesignCapacity,
-                            onResetBatteryCalibration = viewModel::resetBatteryCalibration
+                            onResetBatteryCalibration = viewModel::resetBatteryCalibration,
+                            onGrantUsageAccess = viewModel::grantUsageAccess,
+                            onRescanCaches = viewModel::scanAppCaches,
+                            onClearAllCachesShizuku = viewModel::clearAllCachesWithShizuku,
+                            onStartGuidedClear = viewModel::startGuidedSequentialClear,
+                            onAdvanceGuidedClear = viewModel::advanceGuidedClear,
+                            onFinishGuidedClear = viewModel::finishGuidedClear,
+                            onCancelGuidedClear = viewModel::cancelGuidedClear,
+                            onRequestShizukuPermission = viewModel::requestShizukuPermission,
+                            onOpenShizukuApp = viewModel::openShizukuApp,
+                            onOpenCacheSheet = { showCacheSheet = true }
                         )
                         MonitorTab.SPEEDTEST -> SpeedTestScreen(
                             uiState = uiState,
@@ -287,6 +313,18 @@ fun TungstenApp(
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
+        }
+
+        if (showCacheSheet) {
+            CacheListSheet(
+                state = uiState.cacheState,
+                onDismiss = { showCacheSheet = false },
+                onSearchQueryChange = viewModel::setCacheSearchQuery,
+                onSortOrderChange = viewModel::setCacheSortOrder,
+                onToggleIncludeSystemApps = viewModel::setCacheIncludeSystemApps,
+                onRescan = viewModel::scanAppCaches,
+                onOpenAppInfo = viewModel::openAppInfoForCacheClear
+            )
         }
 
         if (showWolframLab) {

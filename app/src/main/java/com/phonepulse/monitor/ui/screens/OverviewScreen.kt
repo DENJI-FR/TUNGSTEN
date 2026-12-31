@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.phonepulse.monitor.data.model.SamplingInterval
 import com.phonepulse.monitor.data.model.TelemetryFormatters
+import com.phonepulse.monitor.ui.CacheCleanerCard
 import com.phonepulse.monitor.ui.TelemetryUiState
 import com.phonepulse.monitor.ui.components.BatteryHealthCard
 import com.phonepulse.monitor.ui.components.FluidEntrance
@@ -77,6 +78,16 @@ fun OverviewScreen(
     onSetManualDesignCapacity: (Int?) -> Unit = {},
     onResetBatteryCalibration: () -> Unit = {},
     onOpenBatteryHealth: () -> Unit = {},
+    onGrantUsageAccess: () -> Unit = {},
+    onRescanCaches: () -> Unit = {},
+    onClearAllCachesShizuku: () -> Unit = {},
+    onStartGuidedClear: () -> Unit = {},
+    onAdvanceGuidedClear: () -> Unit = {},
+    onFinishGuidedClear: () -> Unit = {},
+    onCancelGuidedClear: () -> Unit = {},
+    onRequestShizukuPermission: () -> Unit = {},
+    onOpenShizukuApp: () -> Unit = {},
+    onOpenCacheSheet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val snap = uiState.snapshot
@@ -215,6 +226,25 @@ fun OverviewScreen(
                     onResetCalibration = onResetBatteryCalibration,
                     compact = true,
                     onCardClick = onOpenBatteryHealth
+                )
+            }
+        }
+
+        item {
+            FluidEntrance(index = 5) {
+                CacheCleanerCard(
+                    state = uiState.cacheState,
+                    onGrantUsageAccess = onGrantUsageAccess,
+                    onRescan = onRescanCaches,
+                    onClearAllShizuku = onClearAllCachesShizuku,
+                    onStartGuidedSequential = onStartGuidedClear,
+                    onAdvanceGuidedClear = onAdvanceGuidedClear,
+                    onFinishGuidedClear = onFinishGuidedClear,
+                    onCancelGuidedClear = onCancelGuidedClear,
+                    onRequestShizukuPermission = onRequestShizukuPermission,
+                    onOpenShizukuApp = onOpenShizukuApp,
+                    onOpenSheet = onOpenCacheSheet,
+                    compact = true
                 )
             }
         }
